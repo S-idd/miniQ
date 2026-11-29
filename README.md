@@ -90,7 +90,7 @@ record OrderPublisher(MiniQTemplate miniQ) {
 - `send` does not retry. A failed publish may already have been stored, so a retry could duplicate it.
 - After a connection failure, `send` throws `MiniQException` and the next `send` reconnects. A broker error such as `PAYLOAD_LIMIT` throws with an error code and keeps the connection.
 - An invalid property value (blank host, port outside 1–65535, timeout below 1) fails startup. `miniq.enabled=false` registers no MiniQ beans.
-- Listeners (consuming messages through Spring) are not available yet. Use `MiniQClient.subscribe` directly.
+- To consume messages through Spring, see [Listeners (preview)](#listeners-preview) below.
 
 ## Listeners (preview)
 
