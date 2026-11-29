@@ -16,3 +16,6 @@
 - JSON payload conversion.
 - Opt-in retry policy with an idempotency warning.
 - Metrics.
+- Concurrency greater than 1 per listener.
+- Error handler or dead-letter policy for listeners.
+- Listener health indicator.

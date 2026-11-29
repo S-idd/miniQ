@@ -92,6 +92,27 @@ record OrderPublisher(MiniQTemplate miniQ) {
 - An invalid property value (blank host, port outside 1–65535, timeout below 1) fails startup. `miniq.enabled=false` registers no MiniQ beans.
 - Listeners (consuming messages through Spring) are not available yet. Use `MiniQClient.subscribe` directly.
 
+## Listeners (preview)
+
+With the same starter dependency, annotate a method of any Spring bean with `@MiniQListener`:
+
+```java
+@Component
+class OrderListener {
+    @MiniQListener(topic = "orders")                    // server default ack timeout
+    void onOrder(String payload) { /* the payload, unchanged */ }
+
+    @MiniQListener(topic = "audit", ackTimeoutMs = 300)  // 100..300000 ms
+    void onAudit(dev.miniq.client.Message message) { /* topic, offset, deliveryCount, payload */ }
+}
+```
+
+- The method takes exactly one parameter, `String` (the payload) or `Message`. Any other signature, a static or private method, an invalid topic or an out-of-range `ackTimeoutMs` fails startup with a message naming the bean and the method.
+- The message is acknowledged when the method returns normally. If it throws, nothing is acknowledged and the broker redelivers it after the ack timeout with a higher `deliveryCount`.
+- Delivery is at-least-once, so duplicates are possible and listeners must be idempotent. Each listener handles one message at a time; a listener slower than its ack timeout sees the message redelivered while it is still working.
+- Each annotated method has its own connection. Connecting happens in the background, so the application starts with no broker running; after a failure or a lost connection the listener reconnects with backoff (`miniq.listener.reconnect-initial-ms=500`, doubling up to `miniq.listener.reconnect-max-ms=30000`, no jitter, reset after a successful subscribe).
+- If the broker rejects a subscribe with an error code, that listener logs an error once and stops for good; the application and other listeners keep running.
+
 ## Wire protocol cheat sheet
 
 MiniQ uses UTF-8 text over TCP, with one LF-terminated command or response per line. The three client commands are:

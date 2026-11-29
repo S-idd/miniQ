@@ -36,6 +36,7 @@
 - [x] Days 13–17: Persistence and Chaos Stage B complete; v0.2 ready to tag
 - [x] Day 18: Spring Boot starter auto-configuration, validated `miniq.*` properties, `MiniQTemplate`, and a lazily connecting manager that discards on connection-level failures; real-broker, concurrency, descriptor-leak and mutation coverage
 - [x] Day 18c: `MiniQClient.isClosed()` and `awaitClosed(timeout, unit)`, released only after the close cause, socket and pending requests are settled; real-server, reply-timeout, 16-waiter, interrupt and 200-round stored-cause tests, six mutation checks, and one-CPU Docker verification
+- [x] Day 19: `@MiniQListener` with one connection and one supervisor thread per listener, ack on return, background connecting with deterministic capped backoff, fatal error-coded subscribes, generation-guarded teardown, validated `miniq.listener.*` properties; real-broker, restart, fake-factory, descriptor/thread-leak and mutation coverage
 - [ ] Days 18–21: Spring Boot starter and demo apps
 - [ ] Days 22–23: Benchmark and optional @EmbeddedMiniQ
 - [ ] Days 24–25: Packaging and demo only (script, README, recording)
