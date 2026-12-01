@@ -27,6 +27,10 @@ import java.util.function.Consumer;
  * method runs on the client's dispatcher thread, never on the supervisor and never under the container
  * lock. A subscribe rejected with an error code is fatal for this container only. {@link #stop()} is
  * idempotent and permanent: no connection attempt is made after it.
+ *
+ * <p>The supervisor is a non-daemon thread, so an application whose only work is listening stays alive
+ * until its context closes; {@link #stop()} ends the supervisor (bounded by one wait slice, a connect
+ * timeout or a reply timeout) and joins it for at most {@value #JOIN_TIMEOUT_MS} ms.
  */
 public final class MiniQListenerContainer implements SmartLifecycle {
     private static final Log LOG = LogFactory.getLog(MiniQListenerContainer.class);
@@ -134,7 +138,8 @@ public final class MiniQListenerContainer implements SmartLifecycle {
         try {
             if (started || stopped) return;
             started = true;
-            supervisor = Thread.ofPlatform().daemon(true).name(THREAD_PREFIX + THREAD_IDS.incrementAndGet())
+            // Non-daemon: a listener-only application must not exit while its listeners run.
+            supervisor = Thread.ofPlatform().daemon(false).name(THREAD_PREFIX + THREAD_IDS.incrementAndGet())
                     .unstarted(this::supervise);
             supervisor.start();
         } finally {

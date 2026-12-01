@@ -29,6 +29,11 @@ import java.lang.annotation.Target;
  *       exponential backoff, so the application starts even when no broker is running. A subscribe that
  *       the broker rejects with an error code stops that one listener permanently; the application and
  *       other listeners keep running.</li>
+ *   <li>Each listener has a non-daemon supervisor thread, so an application whose only work is listening
+ *       stays alive until its context closes; closing the context ends the thread.</li>
+ *   <li>A listener on a bean created after startup (a {@code @Lazy} bean fetched later) starts when the bean
+ *       is created. The bean must be a singleton: a listener on a prototype or other non-singleton bean
+ *       fails with a message naming the bean and the method.</li>
  * </ul>
  */
 @Target(ElementType.METHOD)

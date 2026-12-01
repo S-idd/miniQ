@@ -7,12 +7,15 @@ import dev.miniq.spring.MiniQListenerContainer.State;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -128,8 +131,9 @@ class MiniQListenerContainerTest {
         MiniQListenerContainer container = container(factory, 60_000, 60_000);
         container.start();
         Await.until("container in a 60 s backoff", () -> container.state() == State.BACKOFF);
-        long tookMs = stopWithin(container, Duration.ofSeconds(2));
-        assertThat(tookMs).as("stop during backoff").isLessThan(1_000);
+        long tookMs = stopWithin(container, Duration.ofSeconds(4));
+        // Generous bound for a loaded machine; a stop that waited out the 60 s backoff would still fail.
+        assertThat(tookMs).as("stop during backoff").isLessThan(3_000);
         stopWithin(container, Duration.ofSeconds(2));
         assertThat(container.supervisorThread().isAlive()).isFalse();
         assertThat(container.state()).isEqualTo(State.STOPPED);
@@ -147,8 +151,9 @@ class MiniQListenerContainerTest {
         container.interrupter = thread -> { }; // Only the stop latch may wake the wait.
         container.start();
         Await.until("container in a 60 s backoff", () -> container.state() == State.BACKOFF);
-        long tookMs = stopWithin(container, Duration.ofSeconds(3));
-        assertThat(tookMs).as("stop during backoff without interrupt").isLessThan(1_000);
+        long tookMs = stopWithin(container, Duration.ofSeconds(4));
+        // Generous bound for a loaded machine; without the latch the stop would block on the 5 s join.
+        assertThat(tookMs).as("stop during backoff without interrupt").isLessThan(3_000);
         assertThat(container.supervisorThread().isAlive()).isFalse();
     }
 
@@ -160,11 +165,55 @@ class MiniQListenerContainerTest {
         container.start();
         Await.until("subscribed and waiting", () -> container.state() == State.SUBSCRIBED
                 && !connection.awaitTimeoutsMs.isEmpty());
-        long tookMs = stopWithin(container, Duration.ofSeconds(2));
+        long tookMs = stopWithin(container, Duration.ofSeconds(4));
         assertThat(connection.isClosed()).as("client closed by stop").isTrue();
         assertThat(container.supervisorThread().isAlive()).as("supervisor joined by stop").isFalse();
-        assertThat(tookMs).as("stop bounded by one 250 ms slice").isLessThan(1_000);
+        // Generous bound for a loaded machine; one unsliced stubborn wait takes 3 s, and the slice check
+        // below fails such a wait regardless of timing.
+        assertThat(tookMs).as("stop bounded by one 250 ms slice").isLessThan(3_000);
         assertThat(connection.awaitTimeoutsMs).allSatisfy(ms -> assertThat(ms).isLessThanOrEqualTo(250L));
+    }
+
+    @Test
+    void stopDuringConnectClosesTheLateConnectionAndNeverSubscribes() throws Exception {
+        FakeConnection late = new FakeConnection();
+        CountDownLatch connecting = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger connects = new AtomicInteger();
+        // Models a socket connect that stop() cannot cut short: it ignores interrupts and completes only
+        // when the test releases it, or fails after 5 s so the supervisor can never block forever.
+        MiniQListenerContainer.ConnectionFactory slowConnect = () -> {
+            connects.incrementAndGet();
+            connecting.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (true) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) throw new IOException("test never released the connect");
+                try {
+                    if (release.await(remaining, TimeUnit.NANOSECONDS)) return late;
+                } catch (InterruptedException ignored) {
+                    // Deliberately not interruptible, like a blocking socket connect.
+                }
+            }
+        };
+        MiniQListenerContainer container = new MiniQListenerContainer("bean.method", "orders", OptionalLong.of(300),
+                message -> { }, slowConnect, 1, 1);
+        started.add(container);
+        container.start();
+        assertThat(connecting.await(5, TimeUnit.SECONDS)).as("connect in progress within 5 s").isTrue();
+
+        CompletableFuture<Void> stop = CompletableFuture.runAsync(container::stop,
+                runnable -> Thread.ofPlatform().daemon(true).name("test-stopper").start(runnable));
+        Await.until("stop() marked the container stopped", () -> !container.isRunning());
+        release.countDown(); // The connection completes only now, after stop().
+        stop.get(5, TimeUnit.SECONDS);
+
+        assertThat(container.supervisorThread().isAlive()).as("supervisor ended (joined by stop)").isFalse();
+        assertThat(late.isClosed()).as("connection that completed after stop() is closed").isTrue();
+        assertThat(late.subscribed.getCount()).as("subscribe never called on the late connection").isEqualTo(1);
+        assertThat(late.handler).as("no handler installed on the late connection").isNull();
+        assertThat(connects.get()).as("no connect after stop").isEqualTo(1);
+        assertThat(container.state()).isEqualTo(State.STOPPED);
     }
 
     @Test

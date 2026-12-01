@@ -10,6 +10,8 @@ import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.BeanInitializationException;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.core.MethodIntrospector;
@@ -38,8 +40,15 @@ import java.util.regex.Pattern;
  * invalid method fails that bean's creation and the startup error names the bean. Methods are found on
  * {@link AopUtils#getTargetClass} and invoked through {@link AopUtils#selectInvocableMethod}, so
  * proxied beans work.
+ *
+ * <p>A container registered while the context starts is started by the context's lifecycle processor. A
+ * container registered after all singletons were instantiated (a {@code @Lazy} bean fetched later) is
+ * started here as soon as it is registered, because the lifecycle processor has already collected its
+ * beans. A listener on a non-singleton bean (prototype or another scope) fails with a message naming the
+ * bean and the method: every instance would open its own connection that nothing owns or closes.
  */
-public class MiniQListenerAnnotationBeanPostProcessor implements BeanPostProcessor, BeanFactoryAware, DisposableBean {
+public class MiniQListenerAnnotationBeanPostProcessor
+        implements BeanPostProcessor, BeanFactoryAware, SmartInitializingSingleton, DisposableBean {
     /** Same rule as the client and the protocol. */
     private static final Pattern TOPIC = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     private static final long MIN_ACK_TIMEOUT_MS = 100;
@@ -50,6 +59,8 @@ public class MiniQListenerAnnotationBeanPostProcessor implements BeanPostProcess
     private final List<MiniQListenerContainer> containers = new CopyOnWriteArrayList<>();
     private final AtomicInteger containerIds = new AtomicInteger();
     private ConfigurableListableBeanFactory beanFactory;
+    /** True once every singleton exists; later containers are started on registration. */
+    private volatile boolean singletonsInstantiated;
 
     public MiniQListenerAnnotationBeanPostProcessor(ObjectProvider<MiniQProperties> properties) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
@@ -86,6 +97,13 @@ public class MiniQListenerAnnotationBeanPostProcessor implements BeanPostProcess
     private void register(Object bean, String beanName, Method method, MiniQListener listener) {
         String where = "@MiniQListener method '" + method.getDeclaringClass().getSimpleName() + "."
                 + method.getName() + "' on bean '" + beanName + "'";
+        if (beanFactory.containsBeanDefinition(beanName)) {
+            BeanDefinition definition = beanFactory.getMergedBeanDefinition(beanName);
+            if (!definition.isSingleton()) {
+                throw invalid(where, "must be on a singleton bean but the bean's scope is '"
+                        + definition.getScope() + "'");
+            }
+        }
         int modifiers = method.getModifiers();
         if (Modifier.isStatic(modifiers)) throw invalid(where, "must not be static");
         if (Modifier.isPrivate(modifiers)) throw invalid(where, "must not be private");
@@ -127,6 +145,16 @@ public class MiniQListenerAnnotationBeanPostProcessor implements BeanPostProcess
         containers.add(container);
         beanFactory.registerSingleton(MiniQListenerContainer.class.getName() + "#" + containerIds.getAndIncrement(),
                 container);
+        // The lifecycle processor only starts containers that exist when the context starts. No bean can be
+        // created after destroy() (the factory refuses it), and a container created during close is stopped
+        // by destroy() because it is already in the list.
+        if (singletonsInstantiated) container.start();
+    }
+
+    /** Every singleton exists now; a container registered after this point is started on registration. */
+    @Override
+    public void afterSingletonsInstantiated() {
+        singletonsInstantiated = true;
     }
 
     /** Invokes the method; an exception propagates to the client so the message is not acked. */

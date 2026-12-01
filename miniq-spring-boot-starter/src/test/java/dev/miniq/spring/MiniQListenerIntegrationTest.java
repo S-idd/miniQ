@@ -403,6 +403,57 @@ class MiniQListenerIntegrationTest {
         }
     }
 
+    static class LateListener {
+        final Recorder recorder = new Recorder();
+        @MiniQListener(topic = "late") void on(String payload) { recorder.payloads.add(payload); }
+    }
+
+    @Test
+    void lazyListenerBeanFetchedAfterStartupIsStartedAndReceives() throws Exception {
+        try (BrokerFixture broker = BrokerFixture.inMemory(0)) {
+            runner(broker.port()).withBean(LateListener.class, LateListener::new,
+                    definition -> definition.setLazyInit(true)).run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(context.isRunning()).as("context started before the lazy bean exists").isTrue();
+                assertThat(containers(context)).as("no container before the lazy bean is fetched").isEmpty();
+                LateListener bean = context.getBean(LateListener.class);
+                awaitSubscribed(context, 1);
+                publish(broker.port(), "late", "after-startup");
+                Await.until("lazy listener received", () -> bean.recorder.payloads.contains("after-startup"));
+                assertThat(bean.recorder.payloads).containsExactly("after-startup");
+            });
+        }
+        assertThat(listenerThreads()).as("late container stopped with the context").isEmpty();
+    }
+
+    /** Created after the listener bean, while singletons are still being created: records container states. */
+    static class StartupProbe {
+        final List<Boolean> runningDuringBeanCreation;
+
+        StartupProbe(IdleListener listener, MiniQListenerAnnotationBeanPostProcessor processor) {
+            runningDuringBeanCreation = processor.containers().stream().map(MiniQListenerContainer::isRunning).toList();
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class EagerConfig {
+        @Bean IdleListener idleListener() { return new IdleListener(); }
+        @Bean StartupProbe startupProbe(IdleListener listener, MiniQListenerAnnotationBeanPostProcessor processor) {
+            return new StartupProbe(listener, processor);
+        }
+    }
+
+    @Test
+    void eagerListenerContainersStartWithTheContextNotDuringBeanCreation() throws Exception {
+        runner(BrokerFixture.unusedPort()).withUserConfiguration(EagerConfig.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(StartupProbe.class).runningDuringBeanCreation)
+                    .as("container not started while singletons are still being created").containsExactly(false);
+            assertThat(containers(context)).allMatch(MiniQListenerContainer::isRunning);
+        });
+        assertThat(listenerThreads()).isEmpty();
+    }
+
     interface Greeter {
         void greet(String payload);
     }

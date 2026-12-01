@@ -12,6 +12,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -35,7 +36,11 @@ class MiniQListenerFatalSubscribeTest {
         private final AtomicBoolean closed = new AtomicBoolean();
         private final Thread acceptThread;
 
+        /** accept() and readLine() wake at least this often, so no server thread waits forever. */
+        private static final int SO_TIMEOUT_MS = 500;
+
         AutoReplyServer() throws IOException {
+            listener.setSoTimeout(SO_TIMEOUT_MS);
             acceptThread = Thread.ofPlatform().daemon(true).name("auto-reply-server").start(this::acceptLoop);
         }
 
@@ -48,6 +53,9 @@ class MiniQListenerFatalSubscribeTest {
                 Socket socket;
                 try {
                     socket = listener.accept();
+                    socket.setSoTimeout(SO_TIMEOUT_MS);
+                } catch (SocketTimeoutException idle) {
+                    continue; // Re-check closed.
                 } catch (IOException stopped) {
                     return;
                 }
@@ -60,8 +68,14 @@ class MiniQListenerFatalSubscribeTest {
         private void serve(Socket socket) {
             try (BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
                 OutputStream out = socket.getOutputStream();
-                String line;
-                while ((line = in.readLine()) != null) {
+                while (!closed.get()) {
+                    String line;
+                    try {
+                        line = in.readLine();
+                    } catch (SocketTimeoutException idle) {
+                        continue; // Re-check closed; clients send whole lines in one write.
+                    }
+                    if (line == null) return;
                     lines.add(line);
                     String[] parts = line.split(" ");
                     if (parts[0].equals("SUBSCRIBE") && parts[1].equals("fatal")) {

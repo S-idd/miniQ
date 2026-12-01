@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MiniQListenerValidationTest {
     private static ApplicationContextRunner runner(int port) {
@@ -124,6 +125,24 @@ class MiniQListenerValidationTest {
                     assertThat(listener.getReconnectInitialMs()).isEqualTo(500);
                     assertThat(listener.getReconnectMaxMs()).isEqualTo(30_000);
                 });
+    }
+
+    static class PrototypeListener { @MiniQListener(topic = "proto") void handle(String payload) { } }
+
+    @Test
+    void prototypeListenerBeanIsRejectedNamingBeanAndMethod() throws Exception {
+        runner(BrokerFixture.unusedPort())
+                .withBean("protoListener", PrototypeListener.class, PrototypeListener::new,
+                        definition -> definition.setScope("prototype"))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThatThrownBy(() -> context.getBean("protoListener")).rootCause()
+                            .hasMessageContaining("bean 'protoListener'")
+                            .hasMessageContaining("PrototypeListener.handle")
+                            .hasMessageContaining("must be on a singleton bean but the bean's scope is 'prototype'");
+                    assertThat(context.getBeansOfType(MiniQListenerContainer.class)).as("no container registered").isEmpty();
+                });
+        assertThat(ListenerTestSupport.listenerThreads()).isEmpty();
     }
 
     static class RetryingListener { @MiniQListener(topic = "retry") void handle(String payload) { } }
