@@ -8,6 +8,9 @@ import org.springframework.aop.framework.Advised;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -452,6 +455,42 @@ class MiniQListenerIntegrationTest {
             assertThat(containers(context)).allMatch(MiniQListenerContainer::isRunning);
         });
         assertThat(listenerThreads()).isEmpty();
+    }
+
+    static class SelfClosingListener implements ApplicationContextAware {
+        volatile ConfigurableApplicationContext context;
+        final AtomicReference<String> closingThread = new AtomicReference<>();
+        final CountDownLatch closeReturned = new CountDownLatch(1);
+
+        @Override
+        public void setApplicationContext(ApplicationContext applicationContext) {
+            context = (ConfigurableApplicationContext) applicationContext;
+        }
+
+        @MiniQListener(topic = "selfclose") void on(String payload) {
+            closingThread.set(Thread.currentThread().getName());
+            context.close(); // On the dispatcher thread, as in production.
+            closeReturned.countDown();
+        }
+    }
+
+    @Test
+    void aListenerThatClosesItsOwnContextDoesNotDeadlock() throws Exception {
+        try (BrokerFixture broker = BrokerFixture.inMemory(0)) {
+            runner(broker.port()).withBean(SelfClosingListener.class).run(assertable -> {
+                ConfigurableApplicationContext context =
+                        assertable.getSourceApplicationContext(ConfigurableApplicationContext.class);
+                awaitSubscribed(assertable, 1);
+                SelfClosingListener bean = assertable.getBean(SelfClosingListener.class);
+                publish(broker.port(), "selfclose", "close-now");
+                assertThat(bean.closeReturned.await(10, TimeUnit.SECONDS))
+                        .as("context.close() inside the listener returned within 10 s").isTrue();
+                assertThat(bean.closingThread.get()).as("closed on the dispatcher thread")
+                        .startsWith("miniq-client-dispatcher");
+                assertThat(context.isActive()).as("context closed").isFalse();
+            });
+        }
+        Await.until("no supervisor thread after a self-close", () -> listenerThreads().isEmpty());
     }
 
     interface Greeter {

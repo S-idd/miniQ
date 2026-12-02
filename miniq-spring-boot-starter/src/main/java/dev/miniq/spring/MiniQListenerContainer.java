@@ -122,6 +122,9 @@ public final class MiniQListenerContainer implements SmartLifecycle {
     OptionalLong ackTimeoutMs() { return ackTimeoutMs; }
     State state() { return state; }
 
+    /** Test observation: how many supervisor threads were ever created in this JVM. */
+    static int supervisorsCreated() { return THREAD_IDS.get(); }
+
     long currentGeneration() {
         lock.lock();
         try { return currentGeneration; } finally { lock.unlock(); }

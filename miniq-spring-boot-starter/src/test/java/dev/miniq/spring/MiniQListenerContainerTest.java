@@ -217,6 +217,31 @@ class MiniQListenerContainerTest {
     }
 
     @Test
+    void startTwiceRunsOneSupervisorAndStartAfterStopDoesNothing() throws Exception {
+        FakeConnection connection = new FakeConnection();
+        FakeFactory factory = new FakeFactory().then(connection);
+        MiniQListenerContainer container = container(factory, 1, 1);
+        int before = MiniQListenerContainer.supervisorsCreated();
+        container.start();
+        container.start();
+        Await.until("subscribed after two starts", () -> container.state() == State.SUBSCRIBED);
+        ListenerTestSupport.holdsFor("one supervisor and one connect after two starts",
+                () -> MiniQListenerContainer.supervisorsCreated() == before + 1 && factory.calls.get() == 1,
+                Duration.ofMillis(300));
+        Thread supervisor = container.supervisorThread();
+
+        stopWithin(container, Duration.ofSeconds(4));
+        container.start();
+        assertThat(container.supervisorThread()).as("start() after stop() creates no supervisor").isSameAs(supervisor);
+        ListenerTestSupport.holdsFor("start() after stop() creates no thread and connects nothing",
+                () -> MiniQListenerContainer.supervisorsCreated() == before + 1 && factory.calls.get() == 1
+                        && !container.isRunning(),
+                Duration.ofMillis(300));
+        assertThat(supervisor.isAlive()).isFalse();
+        assertThat(container.state()).isEqualTo(State.STOPPED);
+    }
+
+    @Test
     void stopBeforeStartNeverConnects() throws Exception {
         FakeFactory factory = new FakeFactory().then(new FakeConnection());
         MiniQListenerContainer container = container(factory, 1, 1);

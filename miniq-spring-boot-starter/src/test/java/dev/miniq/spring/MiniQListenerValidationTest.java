@@ -145,6 +145,28 @@ class MiniQListenerValidationTest {
         assertThat(ListenerTestSupport.listenerThreads()).isEmpty();
     }
 
+    static class ValidListener { @MiniQListener(topic = "valid") void handle(String payload) { } }
+
+    @Test
+    void aValidAndAnInvalidListenerTogetherFailStartupAndNoSupervisorEverStarts() throws Exception {
+        int before = MiniQListenerContainer.supervisorsCreated();
+        runner(BrokerFixture.unusedPort())
+                .withBean("aaaValidListener", ValidListener.class)
+                .withBean("zzzBadListener", TwoParameters.class)
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure()).rootCause()
+                            .hasMessageContaining("bean 'zzzBadListener'")
+                            .hasMessageContaining("TwoParameters.handle")
+                            .hasMessageContaining("exactly one parameter");
+                });
+        // Containers start only after every singleton exists, so a failed startup never had a live
+        // non-daemon supervisor that could keep the JVM alive.
+        assertThat(MiniQListenerContainer.supervisorsCreated()).as("no supervisor started by a failed startup")
+                .isEqualTo(before);
+        assertThat(ListenerTestSupport.listenerThreads()).isEmpty();
+    }
+
     static class RetryingListener { @MiniQListener(topic = "retry") void handle(String payload) { } }
 
     @Test

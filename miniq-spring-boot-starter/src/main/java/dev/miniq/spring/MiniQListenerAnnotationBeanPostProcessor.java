@@ -2,6 +2,8 @@ package dev.miniq.spring;
 
 import dev.miniq.client.Message;
 import dev.miniq.client.MessageHandler;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.springframework.aop.framework.AopInfrastructureBean;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.BeansException;
@@ -10,10 +12,10 @@ import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.BeanInitializationException;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.core.MethodIntrospector;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.util.ReflectionUtils;
@@ -41,14 +43,19 @@ import java.util.regex.Pattern;
  * {@link AopUtils#getTargetClass} and invoked through {@link AopUtils#selectInvocableMethod}, so
  * proxied beans work.
  *
- * <p>A container registered while the context starts is started by the context's lifecycle processor. A
- * container registered after all singletons were instantiated (a {@code @Lazy} bean fetched later) is
- * started here as soon as it is registered, because the lifecycle processor has already collected its
- * beans. A listener on a non-singleton bean (prototype or another scope) fails with a message naming the
+ * <p>The processor follows the context lifecycle itself: it is running between the context's start and
+ * stop. A container registered while the context starts is started by the context's lifecycle processor.
+ * A container registered while the processor is running (a {@code @Lazy} bean fetched later) is started
+ * here as soon as it is registered, because the lifecycle processor has already collected its beans. A
+ * container registered while the context is stopped stays stopped until the context starts again. Once
+ * {@link #destroy()} has begun, a container is never registered or started: the check, the registration
+ * and the start happen under one monitor that {@code destroy()} also takes, so there is no window between
+ * them. A listener on a non-singleton bean (prototype or another scope) fails with a message naming the
  * bean and the method: every instance would open its own connection that nothing owns or closes.
  */
 public class MiniQListenerAnnotationBeanPostProcessor
-        implements BeanPostProcessor, BeanFactoryAware, SmartInitializingSingleton, DisposableBean {
+        implements BeanPostProcessor, BeanFactoryAware, SmartLifecycle, DisposableBean {
+    private static final Log LOG = LogFactory.getLog(MiniQListenerAnnotationBeanPostProcessor.class);
     /** Same rule as the client and the protocol. */
     private static final Pattern TOPIC = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     private static final long MIN_ACK_TIMEOUT_MS = 100;
@@ -59,8 +66,13 @@ public class MiniQListenerAnnotationBeanPostProcessor
     private final List<MiniQListenerContainer> containers = new CopyOnWriteArrayList<>();
     private final AtomicInteger containerIds = new AtomicInteger();
     private ConfigurableListableBeanFactory beanFactory;
-    /** True once every singleton exists; later containers are started on registration. */
-    private volatile boolean singletonsInstantiated;
+    /** Guards running, destroyed, and the check-add-start of a container in register(). */
+    private final Object lifecycleMonitor = new Object();
+    // Guarded by lifecycleMonitor.
+    private boolean running;
+    private boolean destroyed;
+    /** Test hook only: runs in register() right after the destroyed check, still under the monitor. */
+    volatile Runnable afterDestroyedCheck = () -> { };
 
     public MiniQListenerAnnotationBeanPostProcessor(ObjectProvider<MiniQProperties> properties) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
@@ -142,19 +154,56 @@ public class MiniQListenerAnnotationBeanPostProcessor
                 ackTimeout == MiniQListener.SERVER_DEFAULT_ACK_TIMEOUT ? OptionalLong.empty() : OptionalLong.of(ackTimeout),
                 handler(bean, invocable, wantsMessage), MiniQListenerContainer.clientFactory(settings),
                 settings.getListener().getReconnectInitialMs(), settings.getListener().getReconnectMaxMs());
-        containers.add(container);
+        // A bean whose creation began before the context closed can finish after destroy() ran (Spring
+        // destroys disposable beans first and only then waits for in-progress creations), so the check,
+        // the add and the start share one monitor with destroy(): either destroy() sees this container and
+        // stops it, or this method sees destroyed and never starts it. start() only creates a thread and
+        // takes the container lock briefly, and destroy() calls stop() outside the monitor, so holding the
+        // monitor here cannot block or deadlock.
+        synchronized (lifecycleMonitor) {
+            if (destroyed) {
+                LOG.warn(where + " was not started: the application context is closing or closed");
+                return;
+            }
+            afterDestroyedCheck.run();
+            containers.add(container);
+            // The lifecycle processor only starts containers that exist when the context starts.
+            if (running) container.start();
+        }
         beanFactory.registerSingleton(MiniQListenerContainer.class.getName() + "#" + containerIds.getAndIncrement(),
                 container);
-        // The lifecycle processor only starts containers that exist when the context starts. No bean can be
-        // created after destroy() (the factory refuses it), and a container created during close is stopped
-        // by destroy() because it is already in the list.
-        if (singletonsInstantiated) container.start();
     }
 
-    /** Every singleton exists now; a container registered after this point is started on registration. */
+    /** The context started (or started again); a container registered from now on starts on registration. */
     @Override
-    public void afterSingletonsInstantiated() {
-        singletonsInstantiated = true;
+    public void start() {
+        synchronized (lifecycleMonitor) {
+            if (!destroyed) running = true;
+        }
+    }
+
+    /** The context stopped; a container registered from now on stays stopped until the next start. */
+    @Override
+    public void stop() {
+        synchronized (lifecycleMonitor) {
+            running = false;
+        }
+    }
+
+    @Override
+    public boolean isRunning() {
+        synchronized (lifecycleMonitor) {
+            return running;
+        }
+    }
+
+    /**
+     * Lowest phase: running before any other lifecycle bean starts (one of them may fetch a lazy listener
+     * bean) and after every container has stopped.
+     */
+    @Override
+    public int getPhase() {
+        return Integer.MIN_VALUE;
     }
 
     /** Invokes the method; an exception propagates to the client so the message is not acked. */
@@ -180,9 +229,19 @@ public class MiniQListenerAnnotationBeanPostProcessor
         return List.copyOf(containers);
     }
 
-    /** Stops every container, also when the context fails to refresh and lifecycle stop never runs. */
+    /**
+     * Stops every container, also when the context fails to refresh and lifecycle stop never runs. After the
+     * flag is set no container is registered or started, so the snapshot holds every container that ever
+     * could run. Each stop() is bounded and idempotent, and runs outside the monitor.
+     */
     @Override
     public void destroy() {
-        for (MiniQListenerContainer container : containers) container.stop();
+        List<MiniQListenerContainer> registered;
+        synchronized (lifecycleMonitor) {
+            destroyed = true;
+            running = false;
+            registered = List.copyOf(containers);
+        }
+        for (MiniQListenerContainer container : registered) container.stop();
     }
 }

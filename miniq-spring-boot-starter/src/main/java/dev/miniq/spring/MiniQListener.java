@@ -32,8 +32,10 @@ import java.lang.annotation.Target;
  *   <li>Each listener has a non-daemon supervisor thread, so an application whose only work is listening
  *       stays alive until its context closes; closing the context ends the thread.</li>
  *   <li>A listener on a bean created after startup (a {@code @Lazy} bean fetched later) starts when the bean
- *       is created. The bean must be a singleton: a listener on a prototype or other non-singleton bean
- *       fails with a message naming the bean and the method.</li>
+ *       is created while the context is running; while the context is stopped it starts with the context's
+ *       next start, and once the context is closing it never starts. The bean must be a singleton: a
+ *       listener on a prototype or other non-singleton bean fails with a message naming the bean and the
+ *       method.</li>
  * </ul>
  */
 @Target(ElementType.METHOD)
