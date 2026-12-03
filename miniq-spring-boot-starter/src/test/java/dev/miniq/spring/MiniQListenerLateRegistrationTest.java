@@ -1,9 +1,12 @@
 package dev.miniq.spring;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.SmartLifecycle;
 
 import java.time.Duration;
 import java.util.List;
@@ -15,7 +18,10 @@ import static dev.miniq.spring.ListenerTestSupport.listenerThreads;
 import static dev.miniq.spring.ListenerTestSupport.publish;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Containers registered after startup: while destroy() runs, and while the context is stopped. */
+/**
+ * Containers registered after startup (while destroy() runs, while the context is stopped, inside another
+ * lifecycle bean's start()) and listeners across a context stop/start and pause/restart.
+ */
 class MiniQListenerLateRegistrationTest {
     private static ApplicationContextRunner runner(int port) {
         return new ApplicationContextRunner()
@@ -99,5 +105,89 @@ class MiniQListenerLateRegistrationTest {
                     });
         }
         assertThat(listenerThreads()).as("container stopped with the context").isEmpty();
+    }
+
+    /** A lifecycle bean in phase 0 that fetches the lazy listener in its own start(). */
+    static class LazyFetcher implements SmartLifecycle, BeanFactoryAware {
+        private BeanFactory beanFactory;
+        volatile boolean running;
+        volatile List<Boolean> containersRunningInStart = List.of();
+
+        @Override
+        public void setBeanFactory(BeanFactory beanFactory) {
+            this.beanFactory = beanFactory;
+        }
+
+        @Override
+        public void start() {
+            beanFactory.getBean(LazyListener.class);
+            containersRunningInStart = beanFactory.getBean(MiniQListenerAnnotationBeanPostProcessor.class)
+                    .containers().stream().map(MiniQListenerContainer::isRunning).toList();
+            running = true;
+        }
+
+        @Override public void stop() { running = false; }
+        @Override public boolean isRunning() { return running; }
+        @Override public int getPhase() { return 0; }
+    }
+
+    /**
+     * The context's lifecycle processor collects its beans once, before any of them starts, so a container
+     * created inside another lifecycle bean's start() is started only by the listener processor. That works
+     * only because the processor runs in the lowest phase, before every other lifecycle bean.
+     */
+    @Test
+    void lazyListenerFetchedByALifecycleBeanInItsOwnStartIsStartedThere() throws Exception {
+        try (BrokerFixture broker = BrokerFixture.inMemory(0)) {
+            runner(broker.port())
+                    .withBean(LazyListener.class, LazyListener::new, definition -> definition.setLazyInit(true))
+                    .withBean(LazyFetcher.class)
+                    .run(assertable -> {
+                        assertThat(assertable).hasNotFailed();
+                        assertThat(assertable.getBean(LazyFetcher.class).containersRunningInStart)
+                                .as("container started inside the phase-0 bean's start()").containsExactly(true);
+                        MiniQListenerContainer container =
+                                assertable.getBean(MiniQListenerAnnotationBeanPostProcessor.class).containers().get(0);
+                        Await.until("lazy container subscribed",
+                                () -> container.state() == MiniQListenerContainer.State.SUBSCRIBED);
+                        publish(broker.port(), "lazy", "from-lifecycle");
+                        LazyListener bean = assertable.getBean(LazyListener.class);
+                        Await.until("lazy listener received", () -> bean.payloads.contains("from-lifecycle"));
+                    });
+        }
+        assertThat(listenerThreads()).as("container stopped with the context").isEmpty();
+    }
+
+    /**
+     * A container's stop() is permanent, so a listener that was running when the context stopped (or paused)
+     * stays stopped after the context starts (or restarts) again: no new supervisor, no delivery.
+     */
+    @Test
+    void aListenerRunningWhenTheContextStopsIsNotRestartedByStartOrRestart() throws Exception {
+        try (BrokerFixture broker = BrokerFixture.inMemory(0)) {
+            runner(broker.port()).withBean(LazyListener.class).run(assertable -> {
+                ConfigurableApplicationContext context =
+                        assertable.getSourceApplicationContext(ConfigurableApplicationContext.class);
+                MiniQListenerContainer container =
+                        context.getBean(MiniQListenerAnnotationBeanPostProcessor.class).containers().get(0);
+                Await.until("subscribed", () -> container.state() == MiniQListenerContainer.State.SUBSCRIBED);
+                int before = MiniQListenerContainer.supervisorsCreated();
+
+                context.stop();
+                Await.until("supervisor ended after context.stop()", () -> listenerThreads().isEmpty());
+                context.start();
+                assertThat(context.isRunning()).as("context running again").isTrue();
+                context.pause();
+                context.restart();
+
+                publish(broker.port(), "lazy", "after-restart");
+                LazyListener bean = context.getBean(LazyListener.class);
+                holdsFor("stopped listener not restarted by start() or restart()",
+                        () -> !container.isRunning() && listenerThreads().isEmpty()
+                                && MiniQListenerContainer.supervisorsCreated() == before && bean.payloads.isEmpty(),
+                        Duration.ofMillis(500));
+            });
+        }
+        assertThat(listenerThreads()).isEmpty();
     }
 }

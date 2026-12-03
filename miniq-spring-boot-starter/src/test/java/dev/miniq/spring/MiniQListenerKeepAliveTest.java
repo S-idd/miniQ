@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A listener-only application (no web server, nothing else keeping the JVM up) runs in a child JVM: it
  * must stay alive after main() returns, because the listener supervisor is a non-daemon thread, and it
- * must exit on its own once its context closes, because stop() ends that thread.
+ * must exit on its own once its context closes, because stop() ends that thread. A listener stopped for good
+ * by a rejected subscribe has no thread left, so an application whose listeners all failed exits by itself.
  */
 class MiniQListenerKeepAliveTest {
     private static final Duration CHILD_START = Duration.ofSeconds(30);
@@ -68,6 +69,52 @@ class MiniQListenerKeepAliveTest {
             return Files.exists(log) ? Files.readString(log, StandardCharsets.UTF_8) : "";
         } catch (IOException unreadable) {
             return "";
+        }
+    }
+
+    /** A listener-only application whose one listener's subscribe the broker rejects with an error code. */
+    public static final class FatalOnlyApp {
+        public static void main(String[] args) {
+            SpringApplication application = new SpringApplication(FatalOnlyConfig.class);
+            application.setWebApplicationType(WebApplicationType.NONE);
+            application.setBannerMode(Banner.Mode.OFF);
+            application.run(args);
+            System.out.println("CHILD_MAIN_RETURNED");
+        }
+    }
+
+    static class FatalListener {
+        @MiniQListener(topic = "fatal") void on(String payload) { }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ImportAutoConfiguration(MiniQAutoConfiguration.class)
+    static class FatalOnlyConfig {
+        @Bean FatalListener fatalListener() { return new FatalListener(); }
+    }
+
+    /** Once every listener has stopped for good on a rejected subscribe, no listener thread keeps the JVM up. */
+    @Test
+    void listenerOnlyApplicationWhoseListenersAllFailedExitsOnItsOwn(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("child.log");
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        try (MiniQListenerFatalSubscribeTest.AutoReplyServer server = new MiniQListenerFatalSubscribeTest.AutoReplyServer()) {
+            Process child = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),
+                    FatalOnlyApp.class.getName(), "--miniq.host=127.0.0.1", "--miniq.port=" + server.port())
+                    .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            try {
+                // Nothing is written to the child's stdin and nothing closes its context: it must exit by itself.
+                assertThat(child.waitFor(CHILD_EXIT_SECONDS, TimeUnit.SECONDS))
+                        .as("child JVM exits on its own within " + CHILD_EXIT_SECONDS + " s after its only listener failed")
+                        .isTrue();
+                assertThat(output(log)).contains("CHILD_MAIN_RETURNED").contains("failed permanently");
+                assertThat(server.count("SUBSCRIBE fatal")).as("the listener subscribed once and was rejected").isEqualTo(1);
+            } finally {
+                if (child.isAlive()) {
+                    child.destroyForcibly();
+                    child.waitFor(10, TimeUnit.SECONDS);
+                }
+            }
         }
     }
 

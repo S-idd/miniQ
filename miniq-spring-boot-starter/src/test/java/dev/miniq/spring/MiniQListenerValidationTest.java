@@ -145,6 +145,21 @@ class MiniQListenerValidationTest {
         assertThat(ListenerTestSupport.listenerThreads()).isEmpty();
     }
 
+    @Test
+    void invalidLazyListenerFailsAtFirstFetchNotAtStartup() throws Exception {
+        runner(BrokerFixture.unusedPort())
+                .withBean("lazyBad", TwoParameters.class, TwoParameters::new, definition -> definition.setLazyInit(true))
+                .run(context -> {
+                    assertThat(context).as("a lazy bean is not validated at startup").hasNotFailed();
+                    assertThatThrownBy(() -> context.getBean("lazyBad")).rootCause()
+                            .hasMessageContaining("bean 'lazyBad'")
+                            .hasMessageContaining("TwoParameters.handle")
+                            .hasMessageContaining("exactly one parameter");
+                    assertThat(context.getBeansOfType(MiniQListenerContainer.class)).as("no container registered").isEmpty();
+                });
+        assertThat(ListenerTestSupport.listenerThreads()).isEmpty();
+    }
+
     static class ValidListener { @MiniQListener(topic = "valid") void handle(String payload) { } }
 
     @Test

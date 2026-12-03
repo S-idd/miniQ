@@ -12,7 +12,8 @@ import java.lang.annotation.Target;
  * <p>The method must be non-static and non-private and take exactly one parameter: a {@code String}
  * (the payload) or a {@link dev.miniq.client.Message} (topic, offset, deliveryCount and payload). Any
  * other signature, a blank or invalid topic, or an out-of-range {@link #ackTimeoutMs()} fails context
- * startup with a message naming the bean and the method.
+ * startup (for a {@code @Lazy} bean, the first fetch of that bean) with a message naming the bean and the
+ * method.
  *
  * <p>Semantics:
  * <ul>
@@ -36,6 +37,8 @@ import java.lang.annotation.Target;
  *       next start, and once the context is closing it never starts. The bean must be a singleton: a
  *       listener on a prototype or other non-singleton bean fails with a message naming the bean and the
  *       method.</li>
+ *   <li>Stopping a listener is permanent: a listener that was running when the context stopped or paused
+ *       stays stopped after the context's {@code start()} or {@code restart()}.</li>
  * </ul>
  */
 @Target(ElementType.METHOD)
