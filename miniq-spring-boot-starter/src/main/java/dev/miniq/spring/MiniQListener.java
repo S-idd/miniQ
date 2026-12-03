@@ -37,8 +37,10 @@ import java.lang.annotation.Target;
  *       next start, and once the context is closing it never starts. The bean must be a singleton: a
  *       listener on a prototype or other non-singleton bean fails with a message naming the bean and the
  *       method.</li>
- *   <li>Stopping a listener is permanent: a listener that was running when the context stopped or paused
- *       stays stopped after the context's {@code start()} or {@code restart()}.</li>
+ *   <li>Stopping a listener is permanent: a listener that was running when the context stopped stays
+ *       stopped after the context's {@code start()} or {@code restart()}. Listeners are not paused:
+ *       {@code pause()} and {@code restart()} leave them running, and a {@code @Lazy} listener bean fetched
+ *       while the context is paused starts at once.</li>
  * </ul>
  */
 @Target(ElementType.METHOD)

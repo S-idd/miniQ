@@ -191,6 +191,16 @@ public final class MiniQListenerContainer implements SmartLifecycle {
         return SmartLifecycle.DEFAULT_PHASE;
     }
 
+    /**
+     * Not pauseable: {@link #stop()} is permanent, so a container that took part in {@code pause()} could
+     * never resume. Opting out keeps a listener running across {@code pause()} and {@code restart()}; it is
+     * still stopped by {@code context.stop()} and on close.
+     */
+    @Override
+    public boolean isPauseable() {
+        return false;
+    }
+
     private void supervise() {
         int attempt = 0;
         while (!stopped) {

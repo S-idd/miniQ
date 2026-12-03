@@ -20,7 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Containers registered after startup (while destroy() runs, while the context is stopped, inside another
- * lifecycle bean's start()) and listeners across a context stop/start and pause/restart.
+ * lifecycle bean's start(), while the context is paused) and listeners across a context stop/start and
+ * pause/restart.
  */
 class MiniQListenerLateRegistrationTest {
     private static ApplicationContextRunner runner(int port) {
@@ -159,8 +160,8 @@ class MiniQListenerLateRegistrationTest {
     }
 
     /**
-     * A container's stop() is permanent, so a listener that was running when the context stopped (or paused)
-     * stays stopped after the context starts (or restarts) again: no new supervisor, no delivery.
+     * A container's stop() is permanent, so a listener that was running when the context stopped stays
+     * stopped after the context's start() or restart(): no new supervisor, no delivery.
      */
     @Test
     void aListenerRunningWhenTheContextStopsIsNotRestartedByStartOrRestart() throws Exception {
@@ -177,7 +178,6 @@ class MiniQListenerLateRegistrationTest {
                 Await.until("supervisor ended after context.stop()", () -> listenerThreads().isEmpty());
                 context.start();
                 assertThat(context.isRunning()).as("context running again").isTrue();
-                context.pause();
                 context.restart();
 
                 publish(broker.port(), "lazy", "after-restart");
@@ -189,5 +189,92 @@ class MiniQListenerLateRegistrationTest {
             });
         }
         assertThat(listenerThreads()).isEmpty();
+    }
+
+    /**
+     * Listeners are not pauseable: pause() and restart() leave a running listener running on the same
+     * supervisor and connection, and it keeps receiving. Were the container pauseable, pause() would stop it
+     * for good, because a container's stop() is permanent.
+     */
+    @Test
+    void pauseAndRestartLeaveARunningListenerRunning() throws Exception {
+        try (BrokerFixture broker = BrokerFixture.inMemory(0)) {
+            runner(broker.port()).withBean(LazyListener.class).run(assertable -> {
+                ConfigurableApplicationContext context =
+                        assertable.getSourceApplicationContext(ConfigurableApplicationContext.class);
+                MiniQListenerContainer container =
+                        context.getBean(MiniQListenerAnnotationBeanPostProcessor.class).containers().get(0);
+                Await.until("subscribed", () -> container.state() == MiniQListenerContainer.State.SUBSCRIBED);
+                Thread supervisor = container.supervisorThread();
+                long generation = container.currentGeneration();
+                int before = MiniQListenerContainer.supervisorsCreated();
+
+                context.pause();
+                assertThat(container.isRunning()).as("listener still running after pause()").isTrue();
+                publish(broker.port(), "lazy", "while-paused");
+                LazyListener bean = context.getBean(LazyListener.class);
+                Await.until("delivered while paused", () -> bean.payloads.contains("while-paused"));
+
+                context.restart();
+                publish(broker.port(), "lazy", "after-restart");
+                Await.until("delivered after restart()", () -> bean.payloads.contains("after-restart"));
+                assertThat(bean.payloads).containsExactly("while-paused", "after-restart");
+                assertThat(container.isRunning()).as("listener running after restart()").isTrue();
+                assertThat(container.supervisorThread()).as("same supervisor thread").isSameAs(supervisor);
+                assertThat(supervisor.isAlive()).as("supervisor alive").isTrue();
+                assertThat(container.currentGeneration()).as("same connection, no reconnect").isEqualTo(generation);
+                assertThat(MiniQListenerContainer.supervisorsCreated()).as("no new supervisor").isEqualTo(before);
+            });
+        }
+        assertThat(listenerThreads()).as("container stopped with the context").isEmpty();
+    }
+
+    /** The processor is not pauseable either, so a lazy listener fetched while the context is paused starts at once. */
+    @Test
+    void lazyListenerFetchedWhileTheContextIsPausedStartsAtOnce() throws Exception {
+        try (BrokerFixture broker = BrokerFixture.inMemory(0)) {
+            runner(broker.port())
+                    .withBean(LazyListener.class, LazyListener::new, definition -> definition.setLazyInit(true))
+                    .run(assertable -> {
+                        ConfigurableApplicationContext context =
+                                assertable.getSourceApplicationContext(ConfigurableApplicationContext.class);
+                        context.pause();
+                        LazyListener bean = context.getBean(LazyListener.class);
+                        MiniQListenerContainer container =
+                                context.getBean(MiniQListenerAnnotationBeanPostProcessor.class).containers().get(0);
+                        assertThat(container.isRunning()).as("started on registration while paused").isTrue();
+                        Await.until("lazy container subscribed while paused",
+                                () -> container.state() == MiniQListenerContainer.State.SUBSCRIBED);
+                        publish(broker.port(), "lazy", "fetched-while-paused");
+                        Await.until("lazy listener received while paused",
+                                () -> bean.payloads.contains("fetched-while-paused"));
+                    });
+        }
+        assertThat(listenerThreads()).as("container stopped with the context").isEmpty();
+    }
+
+    /** After pause() and restart() the processor is running, so a lazy listener fetched then starts at once. */
+    @Test
+    void lazyListenerFetchedAfterPauseAndRestartStartsAtOnce() throws Exception {
+        try (BrokerFixture broker = BrokerFixture.inMemory(0)) {
+            runner(broker.port())
+                    .withBean(LazyListener.class, LazyListener::new, definition -> definition.setLazyInit(true))
+                    .run(assertable -> {
+                        ConfigurableApplicationContext context =
+                                assertable.getSourceApplicationContext(ConfigurableApplicationContext.class);
+                        context.pause();
+                        context.restart();
+                        LazyListener bean = context.getBean(LazyListener.class);
+                        MiniQListenerContainer container =
+                                context.getBean(MiniQListenerAnnotationBeanPostProcessor.class).containers().get(0);
+                        assertThat(container.isRunning()).as("started on registration after restart()").isTrue();
+                        Await.until("lazy container subscribed after restart()",
+                                () -> container.state() == MiniQListenerContainer.State.SUBSCRIBED);
+                        publish(broker.port(), "lazy", "fetched-after-restart");
+                        Await.until("lazy listener received after restart()",
+                                () -> bean.payloads.contains("fetched-after-restart"));
+                    });
+        }
+        assertThat(listenerThreads()).as("container stopped with the context").isEmpty();
     }
 }

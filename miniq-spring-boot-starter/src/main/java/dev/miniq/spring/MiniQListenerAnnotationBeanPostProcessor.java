@@ -206,6 +206,15 @@ public class MiniQListenerAnnotationBeanPostProcessor
         return Integer.MIN_VALUE;
     }
 
+    /**
+     * Not pauseable, like the containers: listeners keep running across {@code pause()}, so a {@code @Lazy}
+     * listener bean fetched while the context is paused starts at once, the same as its running peers.
+     */
+    @Override
+    public boolean isPauseable() {
+        return false;
+    }
+
     /** Invokes the method; an exception propagates to the client so the message is not acked. */
     private static MessageHandler handler(Object bean, Method invocable, boolean wantsMessage) {
         return message -> {
