@@ -113,7 +113,7 @@ class OrderListener {
 - Each annotated method has its own connection. Connecting happens in the background, so the application starts with no broker running; after a failure or a lost connection the listener reconnects with backoff (`miniq.listener.reconnect-initial-ms=500`, doubling up to `miniq.listener.reconnect-max-ms=30000`, no jitter, reset after a successful subscribe).
 - If the broker rejects a subscribe with an error code, that listener logs an error once and stops for good; the application and other listeners keep running.
 - Each listener runs a non-daemon supervisor thread, so an application whose only work is listening (no web server) stays up until its context closes, for example on Ctrl+C or SIGTERM; closing the context ends those threads and the JVM can exit.
-- A listener on a bean created after startup (for example a `@Lazy` bean fetched later) starts as soon as the bean is created. A listener on a prototype-scoped (or any non-singleton) bean is rejected with a message naming the bean and the method.
+- A listener on a bean created after startup (for example a `@Lazy` bean fetched later) starts at once if the context is running; if the context is stopped it stays stopped until the context starts again, and if the context is closing it never starts. A listener on a prototype-scoped (or any non-singleton) bean is rejected with a message naming the bean and the method.
 
 ## Wire protocol cheat sheet
 
