@@ -11,6 +11,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -454,6 +455,55 @@ class MiniQListenerIntegrationTest {
                     .as("container not started while singletons are still being created").containsExactly(false);
             assertThat(containers(context)).allMatch(MiniQListenerContainer::isRunning);
         });
+        assertThat(listenerThreads()).isEmpty();
+    }
+
+    /** A lifecycle bean in phase 0: records whether the listener containers run when it starts and stops. */
+    static class PhaseZeroProbe implements SmartLifecycle {
+        private final MiniQListenerAnnotationBeanPostProcessor processor;
+        volatile boolean running;
+        volatile List<Boolean> containersRunningAtStart = List.of();
+        volatile List<Boolean> containersRunningAtStop = List.of();
+
+        PhaseZeroProbe(MiniQListenerAnnotationBeanPostProcessor processor) {
+            this.processor = processor;
+        }
+
+        private List<Boolean> states() {
+            return processor.containers().stream().map(MiniQListenerContainer::isRunning).toList();
+        }
+
+        @Override public void start() { containersRunningAtStart = states(); running = true; }
+        @Override public void stop() { containersRunningAtStop = states(); running = false; }
+        @Override public boolean isRunning() { return running; }
+        @Override public int getPhase() { return 0; }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class PhaseConfig {
+        @Bean IdleListener idleListener() { return new IdleListener(); }
+        @Bean PhaseZeroProbe phaseZeroProbe(MiniQListenerAnnotationBeanPostProcessor processor) {
+            return new PhaseZeroProbe(processor);
+        }
+    }
+
+    /**
+     * Eager containers run in their own phase (DEFAULT_PHASE), not in the listener processor's lowest phase:
+     * they start after every lower-phase lifecycle bean and stop before it, so a listener never consumes
+     * while the rest of the application is not yet started or already stopping.
+     */
+    @Test
+    void eagerListenerContainersStartAfterAndStopBeforeLowerPhaseLifecycleBeans() throws Exception {
+        AtomicReference<PhaseZeroProbe> probe = new AtomicReference<>();
+        runner(BrokerFixture.unusedPort()).withUserConfiguration(PhaseConfig.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            probe.set(context.getBean(PhaseZeroProbe.class));
+            assertThat(probe.get().containersRunningAtStart)
+                    .as("eager container not yet running when a phase-0 bean starts").containsExactly(false);
+            assertThat(containers(context)).hasSize(1).allMatch(MiniQListenerContainer::isRunning);
+        });
+        assertThat(probe.get().containersRunningAtStop)
+                .as("eager container already stopped when a phase-0 bean stops").containsExactly(false);
         assertThat(listenerThreads()).isEmpty();
     }
 
