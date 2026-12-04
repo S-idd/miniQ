@@ -1,0 +1,20 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: demo-notification
+
+# MiniQ broker connection (property names from miniq-spring-boot-starter's MiniQProperties).
+# These match the server's defaults (java -jar miniq-server/target/miniq-server.jar listens on 7070).
+# To use another broker, edit the values here or override them at launch, for example:
+#   java -jar demo-notification/target/demo-notification.jar --miniq.host=10.0.0.5 --miniq.port=7171
+#   MINIQ_HOST=10.0.0.5 MINIQ_PORT=7171 java -jar demo-notification/target/demo-notification.jar
+# The listener connects in the background and retries with backoff, so this app may start before the broker.
+miniq:
+  host: localhost
+  port: 7070
+  connect-timeout-ms: 2000
+  listener:
+    reconnect-initial-ms: 500
+    reconnect-max-ms: 30000
