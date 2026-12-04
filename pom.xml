@@ -17,6 +17,8 @@
     <module>demo-consumer</module>
     <module>miniq-benchmark</module>
     <module>miniq-chaos</module>
+    <module>demo-orders</module>
+    <module>demo-notification</module>
   </modules>
 
   <properties>
