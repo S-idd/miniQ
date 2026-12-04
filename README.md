@@ -200,3 +200,7 @@ MiniQ is single-node. Persistence is opt-in through `--data-dir`; the default re
 ## CI status
 
 [![CI](https://github.com/<owner>/<repository>/actions/workflows/ci.yml/badge.svg)](https://github.com/<owner>/<repository>/actions/workflows/ci.yml) <!-- Replace <owner>/<repository> with the GitHub repository path. -->
+
+## Demo
+
+`demo-orders` (port 8081) publishes `OrderCreated` events with `MiniQTemplate`, and `demo-notification` (port 8082) consumes them with `@MiniQListener` and lists them at `GET /notifications`. See [docs/DEMO.md](docs/DEMO.md) for the commands to run the server, both apps and the curl calls.
