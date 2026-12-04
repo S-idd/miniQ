@@ -90,7 +90,30 @@ record OrderPublisher(MiniQTemplate miniQ) {
 - `send` does not retry. A failed publish may already have been stored, so a retry could duplicate it.
 - After a connection failure, `send` throws `MiniQException` and the next `send` reconnects. A broker error such as `PAYLOAD_LIMIT` throws with an error code and keeps the connection.
 - An invalid property value (blank host, port outside 1–65535, timeout below 1) fails startup. `miniq.enabled=false` registers no MiniQ beans.
-- Listeners (consuming messages through Spring) are not available yet. Use `MiniQClient.subscribe` directly.
+- To consume messages through Spring, see [Listeners (preview)](#listeners-preview) below.
+
+## Listeners (preview)
+
+With the same starter dependency, annotate a method of any Spring bean with `@MiniQListener`:
+
+```java
+@Component
+class OrderListener {
+    @MiniQListener(topic = "orders")                    // server default ack timeout
+    void onOrder(String payload) { /* the payload, unchanged */ }
+
+    @MiniQListener(topic = "audit", ackTimeoutMs = 300)  // 100..300000 ms
+    void onAudit(dev.miniq.client.Message message) { /* topic, offset, deliveryCount, payload */ }
+}
+```
+
+- The method takes exactly one parameter, `String` (the payload) or `Message`. Any other signature, a static or private method, an invalid topic or an out-of-range `ackTimeoutMs` fails startup (for a `@Lazy` bean, the first fetch of that bean) with a message naming the bean and the method.
+- The message is acknowledged when the method returns normally. If it throws, nothing is acknowledged and the broker redelivers it after the ack timeout with a higher `deliveryCount`.
+- Delivery is at-least-once, so duplicates are possible and listeners must be idempotent. Each listener handles one message at a time; a listener slower than its ack timeout sees the message redelivered while it is still working.
+- Each annotated method has its own connection. Connecting happens in the background, so the application starts with no broker running; after a failure or a lost connection the listener reconnects with backoff (`miniq.listener.reconnect-initial-ms=500`, doubling up to `miniq.listener.reconnect-max-ms=30000`, no jitter, reset after a successful subscribe).
+- If the broker rejects a subscribe with an error code, that listener logs an error once and stops for good; the application and other listeners keep running.
+- Each listener runs a non-daemon supervisor thread, so an application whose only work is listening (no web server) stays up until its context closes, for example on Ctrl+C or SIGTERM; closing the context ends those threads and the JVM can exit. A listener stopped for good by a rejected subscribe has no thread left, so once every listener has stopped that way, the listeners no longer keep the application running.
+- A listener on a bean created after startup (for example a `@Lazy` bean fetched later) starts at once if the context is running; if the context is stopped it stays stopped until the context starts again, and if the context is closing it never starts. A listener that was running when the context stopped stays stopped for good: a later `start()` or `restart()` of the context does not restart it. Listeners are not paused: `pause()` and `restart()` leave running listeners running, and a `@Lazy` listener fetched while the context is paused starts at once. A listener on a prototype-scoped (or any non-singleton) bean is rejected with a message naming the bean and the method.
 
 ## Wire protocol cheat sheet
 

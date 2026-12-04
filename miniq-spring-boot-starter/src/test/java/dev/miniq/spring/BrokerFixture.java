@@ -38,6 +38,12 @@ final class BrokerFixture implements AutoCloseable {
                 new PersistenceConfig(dataDirectory, FsyncMode.NONE, payloadCapBytes)), 0);
     }
 
+    /** Persistent broker on {@code port}, so a restart can reuse the same port and data directory. */
+    static BrokerFixture persistent(Path dataDirectory, int port) throws Exception {
+        return new BrokerFixture(new Broker(Clock.systemUTC(), new BrokerConfig(),
+                new PersistenceConfig(dataDirectory, FsyncMode.NONE)), port);
+    }
+
     int port() { return server.port(); }
 
     long published() { return broker.stats().published(); }

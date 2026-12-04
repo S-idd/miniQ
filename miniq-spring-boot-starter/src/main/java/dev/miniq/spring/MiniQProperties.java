@@ -28,6 +28,8 @@ public class MiniQProperties implements Validator {
     private int connectTimeoutMs = 2_000;
     /** How long a request waits for the broker's reply, in milliseconds. */
     private long replyTimeoutMs = 5_000;
+    /** Settings for {@link MiniQListener} containers. */
+    private final Listener listener = new Listener();
 
     public boolean isEnabled() {
         return enabled;
@@ -69,6 +71,34 @@ public class MiniQProperties implements Validator {
         this.replyTimeoutMs = replyTimeoutMs;
     }
 
+    public Listener getListener() {
+        return listener;
+    }
+
+    /** Reconnect settings for {@code @MiniQListener} containers, bound from {@code miniq.listener.*}. */
+    public static class Listener {
+        /** First reconnect delay in milliseconds; each later delay doubles up to the maximum. */
+        private long reconnectInitialMs = 500;
+        /** Maximum reconnect delay in milliseconds. */
+        private long reconnectMaxMs = 30_000;
+
+        public long getReconnectInitialMs() {
+            return reconnectInitialMs;
+        }
+
+        public void setReconnectInitialMs(long reconnectInitialMs) {
+            this.reconnectInitialMs = reconnectInitialMs;
+        }
+
+        public long getReconnectMaxMs() {
+            return reconnectMaxMs;
+        }
+
+        public void setReconnectMaxMs(long reconnectMaxMs) {
+            this.reconnectMaxMs = reconnectMaxMs;
+        }
+    }
+
     @Override
     public boolean supports(Class<?> type) {
         return MiniQProperties.class.isAssignableFrom(type);
@@ -90,6 +120,14 @@ public class MiniQProperties implements Validator {
         if (properties.replyTimeoutMs < 1) {
             errors.rejectValue("replyTimeoutMs", "miniq.reply-timeout-ms.min",
                     "miniq.reply-timeout-ms must be at least 1");
+        }
+        if (properties.listener.reconnectInitialMs < 1) {
+            errors.rejectValue("listener.reconnectInitialMs", "miniq.listener.reconnect-initial-ms.min",
+                    "miniq.listener.reconnect-initial-ms must be at least 1");
+        }
+        if (properties.listener.reconnectMaxMs < properties.listener.reconnectInitialMs) {
+            errors.rejectValue("listener.reconnectMaxMs", "miniq.listener.reconnect-max-ms.min",
+                    "miniq.listener.reconnect-max-ms must be at least miniq.listener.reconnect-initial-ms");
         }
     }
 }
