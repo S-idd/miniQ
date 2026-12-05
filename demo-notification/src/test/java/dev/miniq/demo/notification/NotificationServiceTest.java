@@ -1,9 +1,13 @@
 package dev.miniq.demo.notification;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
@@ -43,6 +47,31 @@ class NotificationServiceTest {
         assertThat(n.quantity()).isEqualTo(2);
         assertThat(n.createdAt()).isEqualTo(Instant.parse("2026-12-04T09:59:59Z"));
         assertThat(n.receivedAt()).isEqualTo(NOW);
+        assertThat(service.recent()).containsExactly(n);
+    }
+
+    @Test
+    void controlCharactersAreReplacedInTheLogLineButNotInTheStoredNotification() {
+        String customer = "eve\r\nNOTIFY customer=mallory\u001b[2J";
+        String item = "pen\tink\u0085\u2028\u2029end";
+        UUID id = UUID.fromString("11111111-2222-3333-4444-555555555555");
+        Logger logger = (Logger) LoggerFactory.getLogger(NotificationService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        Notification n;
+        try {
+            n = service.handle(json.writeValueAsString(new OrderCreated(id, customer, item, 1, NOW)))
+                    .orElseThrow();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
+                "NOTIFY customer=eve__NOTIFY customer=mallory_[2J: order " + id + " for 1 x pen_ink___end received");
+        assertThat(n.customer()).isEqualTo(customer);
+        assertThat(n.item()).isEqualTo(item);
+        assertThat(n.message()).contains(customer, item);
         assertThat(service.recent()).containsExactly(n);
     }
 

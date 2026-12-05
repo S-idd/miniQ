@@ -19,6 +19,7 @@
     <module>miniq-chaos</module>
     <module>demo-orders</module>
     <module>demo-notification</module>
+    <module>demo-e2e</module>
   </modules>
 
   <properties>

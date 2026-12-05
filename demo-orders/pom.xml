@@ -16,6 +16,20 @@
     <finalName>demo-orders</finalName>
     <plugins>
       <plugin>
+        <!-- A second, plain jar (classifier "lib") for demo-e2e: the main jar is repackaged below and
+             keeps its classes under BOOT-INF/, where another module cannot compile against them. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <id>lib-jar</id>
+            <goals><goal>jar</goal></goals>
+            <configuration><classifier>lib</classifier></configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <!-- Repackages target/demo-orders.jar into a runnable jar: java -jar demo-orders/target/demo-orders.jar -->
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

@@ -19,6 +19,8 @@ import java.util.UUID;
 @RestController
 public class OrderController {
     static final String TOPIC = "orders";
+    /** Longest accepted customer or item, in characters (code points) after stripping. */
+    static final int MAX_FIELD_LENGTH = 100;
     private static final Logger log = LoggerFactory.getLogger(OrderController.class);
 
     private final MiniQTemplate miniQ;
@@ -59,7 +61,15 @@ public class OrderController {
         if (request == null) return "request body is required";
         if (request.customer() == null || request.customer().isBlank()) return "customer must not be blank";
         if (request.item() == null || request.item().isBlank()) return "item must not be blank";
+        // Checked here so an over-long value is a 400, not a broker line-limit failure reported as 503.
+        if (tooLong(request.customer())) return "customer must be at most " + MAX_FIELD_LENGTH + " characters";
+        if (tooLong(request.item())) return "item must be at most " + MAX_FIELD_LENGTH + " characters";
         if (request.quantity() == null || request.quantity() < 1) return "quantity must be at least 1";
         return null;
+    }
+
+    private static boolean tooLong(String value) {
+        String stripped = value.strip();
+        return stripped.codePointCount(0, stripped.length()) > MAX_FIELD_LENGTH;
     }
 }

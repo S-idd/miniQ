@@ -9,6 +9,19 @@ Two small Spring Boot apps show MiniQ end to end:
 
 Everything runs locally. The demo needs Java 21, Maven and `curl`, and no Docker.
 
+## Requirements
+
+Maven commands must run on **JDK 21**; check with `mvn -version`. If Maven picks another JDK, set `JAVA_HOME` for that one command:
+
+```sh
+# macOS
+JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn -q -DskipTests package
+# Linux (the path depends on the distribution; this one is Debian/Ubuntu on x86-64)
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 mvn -q -DskipTests package
+```
+
+The `java -jar` commands below need Java 21 or newer.
+
 ## Run it
 
 Run each step from the repository root, in its own terminal for steps 2–4.
@@ -76,8 +89,19 @@ Stop the three processes with Ctrl+C when done.
 ## Other things to try (also run for real)
 
 - **Invalid input → 400**: `quantity` 0 returns `HTTP/1.1 400` and `{"error":"quantity must be at least 1"}`. Blank `customer`/`item`, a missing or non-numeric `quantity`, or a body that is not JSON also get 400.
-- **Malformed event → warning, listener keeps going**: `printf 'PUBLISH orders not-json\n' | nc -w 2 localhost 7070` prints `OK 1`. The notification log shows `WARN ... Ignoring malformed orders payload (StreamReadException): not-json`, the message is acknowledged rather than redelivered, and the next order is notified as usual.
+- **Length limit → 400**: `customer` and `item` may be at most 100 characters after surrounding whitespace is stripped. Longer values return, for example, `{"error":"customer must be at most 100 characters"}`.
+- **Malformed event → warning, listener keeps going**: `printf 'PUBLISH orders not-json\n' | nc -w 2 localhost 7070` prints `OK 1`. The notification log shows `WARN ... Ignoring malformed orders payload (StreamReadException): not-json`, the message is acknowledged rather than redelivered, and the next order is notified as usual. This example needs `nc` (netcat); without it, the end-to-end test below covers the same case over a plain socket.
 - **Broker down → 503**: stop the server and POST again. You get `HTTP/1.1 503` and `{"error":"message broker unavailable, order not accepted"}`. The orders app does not retry; the next request reconnects.
+
+## Run the end-to-end test
+
+From the repository root, on JDK 21 (see Requirements):
+
+```sh
+mvn -pl demo-e2e -am verify
+```
+
+`demo-e2e` runs an in-process broker and both apps on random free ports, so it does not collide with a running demo. It covers the happy path, ordering, a backlog, a notification restart, a malformed event and a broker outage. Use `verify` (or `install`), not `test`: the module depends on jars that are built in the `package` phase. `-am` also runs the tests of the modules it depends on.
 
 ## Configuration
 
@@ -89,4 +113,5 @@ Both apps read the broker address from `miniq.host` / `miniq.port` in their `app
 - The payload is compact JSON from Jackson, which escapes newlines inside strings, so it is always a single protocol line.
 - The orders app never retries a failed publish: per `MiniQTemplate`, the broker may already have stored it. Any `MiniQException` maps to 503.
 - The notification listener always returns normally, so the message is acknowledged. A malformed payload is logged and dropped rather than redelivered forever. Delivery is at-least-once, so a redelivered event whose `orderId` is still among the last 50 is ignored.
-- There is no broker-backed automated test yet; the end-to-end test is planned for Day 21.
+- The `NOTIFY` log line shows control characters in `customer`/`item` as `_`; the stored notification keeps the original text.
+- Each demo app also builds a plain `-lib` jar, used only by `demo-e2e`; run the apps from the jars without that suffix.

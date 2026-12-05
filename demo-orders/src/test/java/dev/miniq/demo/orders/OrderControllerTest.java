@@ -101,6 +101,31 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.error").value("quantity must be at least 1"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"customer", "item"})
+    void fieldLongerThan100CharactersIsRejectedWith400AndNotPublished(String field) throws Exception {
+        String customer = field.equals("customer") ? "a".repeat(101) : "alice";
+        String item = field.equals("item") ? "a".repeat(101) : "book";
+
+        postOrder(order(customer, item))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(field + " must be at most 100 characters"));
+        verify(miniQ, never()).send(anyString(), anyString());
+    }
+
+    @Test
+    void fieldsOfExactly100CharactersAreAcceptedCountingStrippedCodePoints() throws Exception {
+        when(miniQ.send(eq("orders"), anyString())).thenReturn(0L);
+        // Surrounding spaces are stripped first; each emoji is one character although two UTF-16 units.
+        postOrder(order("  " + "a".repeat(100) + "  ", "\uD83D\uDE00".repeat(100)))
+                .andExpect(status().isAccepted());
+    }
+
+    private String order(String customer, String item) {
+        return json.writeValueAsString(
+                json.createObjectNode().put("customer", customer).put("item", item).put("quantity", 1));
+    }
+
     @Test
     void connectionFailureReturns503() throws Exception {
         when(miniQ.send(eq("orders"), anyString())).thenThrow(new MiniQException("connection refused"));
