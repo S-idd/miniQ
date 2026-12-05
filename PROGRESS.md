@@ -45,6 +45,7 @@
 - [x] Day 20: demo apps `demo-orders` (POST /orders → 202/400/503, publishes `OrderCreated` via `MiniQTemplate`) and `demo-notification` (`@MiniQListener` on `orders`, malformed payloads warned and acked, last 50 at GET /notifications); web-layer, payload, concurrency and context-startup tests; docs/DEMO.md verified by a real local run
 - [x] Day 21: `demo-e2e` end-to-end tests (happy path, ordering, backlog, notification restart, malformed event, broker outage), 100-character limit on customer/item, single-line NOTIFY log, DEMO.md requirements; mutation checks
 - [x] Build: Spring Boot's BOM now manages JUnit (6.0.3 instead of the root pom's junit-bom 5.12.2), so SpringExtension, @WebMvcTest and @SpringBootTest no longer fail with NoSuchMethodError; no test changes
+- [x] Day 22: benchmark harness in `miniq-benchmark` (server as a separate process, closed-loop publish throughput, open-loop end-to-end latency against intended send times, nearest-rank percentiles, JSON-lines results), `scripts/bench.sh quick|full`, docs/BENCHMARKS.md; unit tests and mutation checks; no results yet (Day 23)
 - [ ] Days 18–21: Spring Boot starter and demo apps
 - [ ] Days 22–23: Benchmark and optional @EmbeddedMiniQ
 - [ ] Days 24–25: Packaging and demo only (script, README, recording)
