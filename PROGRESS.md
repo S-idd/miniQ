@@ -43,6 +43,7 @@
 - [x] Day 19 third delta-review fix: listener containers and the listener processor are not pauseable (`isPauseable() == false`), so `pause()`/`restart()` no longer end running listeners for good and a lazy listener fetched while paused or after `restart()` starts at once; `context.stop()`/`start()` stays permanent (pinned by split tests)
 - [x] Day 19 fourth review fix (test and docs only): eager listener containers start after and stop before a phase-0 lifecycle bean, which pins their own `DEFAULT_PHASE` (kills the surviving mutant where the processor's `start()` also starts every registered container)
 - [x] Day 20: demo apps `demo-orders` (POST /orders → 202/400/503, publishes `OrderCreated` via `MiniQTemplate`) and `demo-notification` (`@MiniQListener` on `orders`, malformed payloads warned and acked, last 50 at GET /notifications); web-layer, payload, concurrency and context-startup tests; docs/DEMO.md verified by a real local run
+- [x] Day 21: `demo-e2e` end-to-end tests (happy path, ordering, backlog, notification restart, malformed event, broker outage), 100-character limit on customer/item, single-line NOTIFY log, DEMO.md requirements; mutation checks
 - [ ] Days 18–21: Spring Boot starter and demo apps
 - [ ] Days 22–23: Benchmark and optional @EmbeddedMiniQ
 - [ ] Days 24–25: Packaging and demo only (script, README, recording)
