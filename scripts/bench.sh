@@ -8,6 +8,7 @@
 # Requires Maven running on Java 21. If your default JDK is not 21, set JAVA_HOME for this command:
 #   JAVA_HOME=/path/to/jdk-21 scripts/bench.sh quick
 # Results: bench-results/results.jsonl (one JSON line per run), server logs in bench-results/logs/.
+# Refuses to start while a miniq-server.jar process is running. SIGINT and SIGTERM are passed on to the harness.
 set -eu
 
 MODE=${1:-}
@@ -33,6 +34,16 @@ java_spec=$("$JAVA" -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\
 if [ "$java_spec" != "21" ]; then
   echo "refusing to run: $JAVA is Java '${java_spec:-unknown}', need 21" >&2
   exit 1
+fi
+
+# A server left behind (for example after SIGKILL of the harness) would distort the measurements.
+if [ "$DRY_RUN" = no ]; then
+  running=$(ps -A -ww -o pid= -o args= | awk '$2 ~ /(^|\/)java$/ && index($0, "miniq-server.jar") { printf "%s%s", sep, $1; sep = " " }')
+  if [ -n "$running" ]; then
+    echo "refusing to run: miniq-server.jar is already running, pid(s): $running" >&2
+    echo "stop it with: kill $running" >&2
+    exit 1
+  fi
 fi
 
 echo "== environment =="
@@ -63,11 +74,37 @@ fi
 BENCH_JAR=miniq-benchmark/target/miniq-benchmark.jar
 SERVER_JAR=miniq-server/target/miniq-server.jar
 
+# The harness runs as a background child so that this script can react to signals while it waits.
+alive() {
+  case "$(ps -o stat= -p "$1" 2>/dev/null)" in ''|*Z*) return 1 ;; esac
+}
+# $1 = exit status. The harness always gets TERM: a background child of a non-interactive shell starts
+# with SIGINT ignored, so forwarding INT would do nothing.
+stop_harness() {
+  trap '' INT TERM
+  set +u; pid=$!; set -u
+  if [ -n "$pid" ] && alive "$pid"; then
+    echo "signal received: stopping harness pid $pid" >&2
+    kill -TERM "$pid" 2>/dev/null || true
+    tries=0
+    while alive "$pid" && [ "$tries" -lt 30 ]; do sleep 1; tries=$((tries + 1)); done
+    if alive "$pid"; then
+      echo "harness did not exit within 30 s: killing it; check for a leftover miniq-server.jar process" >&2
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+    wait "$pid" 2>/dev/null || true
+  fi
+  exit "$1"
+}
+trap 'stop_harness 130' INT
+trap 'stop_harness 143' TERM
+
 FAILED=0
 bench() {
   echo "+ $JAVA -jar $BENCH_JAR $* --server-jar $SERVER_JAR --out $OUT --git-commit $COMMIT"
   if [ "$DRY_RUN" = yes ]; then return 0; fi
-  "$JAVA" -jar "$BENCH_JAR" "$@" --server-jar "$SERVER_JAR" --out "$OUT" --git-commit "$COMMIT" || FAILED=1
+  "$JAVA" -jar "$BENCH_JAR" "$@" --server-jar "$SERVER_JAR" --out "$OUT" --git-commit "$COMMIT" &
+  wait $! || FAILED=1
 }
 
 if [ "$MODE" = quick ]; then

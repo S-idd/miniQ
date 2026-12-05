@@ -1,20 +1,17 @@
 package dev.miniq.benchmark;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Stream;
 
 /**
  * Runs one scenario with one parameter set {@code --runs} times. Each run gets a fresh server
- * process (and a fresh data directory in data-dir modes, deleted afterwards). One JSON line per run is
+ * process (and a fresh data directory in data-dir modes, deleted by {@link ServerProcess}). One JSON line per run is
  * appended to {@code <out>/results.jsonl}; a human summary goes to stdout. Exit code 0 only if every
  * run was valid.
  */
@@ -52,8 +49,8 @@ public final class BenchmarkMain {
             List<String> command = ServerProcess.command(javaBin, config, dataDir);
             ScenarioResult result;
             boolean serverAliveAtEnd;
-            try (ServerProcess server = ServerProcess.start(command, out.resolve("logs").resolve(runId + "-server.log"),
-                    config.readyTimeoutMs())) {
+            try (ServerProcess server = ServerProcess.start(command, dataDir,
+                    out.resolve("logs").resolve(runId + "-server.log"), config.readyTimeoutMs())) {
                 try {
                     result = config.scenario() == BenchmarkConfig.Scenario.PUBLISH
                             ? PublishScenario.run(config, server.port())
@@ -62,8 +59,6 @@ public final class BenchmarkMain {
                     result = new ScenarioResult(false, failure.toString(), "none", Double.NaN, "run failed: " + failure, new JsonLine());
                 }
                 serverAliveAtEnd = server.isAlive();
-            } finally {
-                if (dataDir != null) deleteRecursively(dataDir);
             }
             boolean valid = result.valid() && serverAliveAtEnd;
             String error = result.error() != null ? result.error() : serverAliveAtEnd ? null : "server process died during the run";
@@ -96,12 +91,5 @@ public final class BenchmarkMain {
         }
         System.out.println("results appended to " + results);
         System.exit(allValid ? 0 : 1);
-    }
-
-    static void deleteRecursively(Path dir) throws IOException {
-        if (!Files.exists(dir)) return;
-        try (Stream<Path> paths = Files.walk(dir)) {
-            for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
-        }
     }
 }
