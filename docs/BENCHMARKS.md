@@ -9,7 +9,9 @@ It does not compare MiniQ with any other system.
 harness as its own JVM (`ProcessBuilder`) with `--port 0`. The harness waits for the `MINIQ_READY port=<n>` line on stdout
 (deadline `--ready-timeout-ms`, default 30 s) and connects to that port. Each run gets a fresh server process and, in
 data-dir modes, a fresh data directory that is deleted after the run. The server is destroyed in a `finally` block (then
-forcibly after 10 s). Server stderr goes to `bench-results/logs/<run-id>-server.log`. The load generator (producers and
+forcibly after 5 s), and a JVM shutdown hook does the same, including deleting the data directory, when the harness gets
+SIGTERM or SIGINT, where `finally` blocks do not run. SIGKILL cannot be covered (see Known limitations); for that case
+`scripts/bench.sh` refuses to start while a `miniq-server.jar` process is running. Server stderr goes to `bench-results/logs/<run-id>-server.log`. The load generator (producers and
 consumer) runs in the harness JVM, so the JIT and GC activity of the server and the generator are kept separate.
 
 **Scenario A, publish throughput (closed loop).** `--connections N` producer connections (one platform thread each)
@@ -62,8 +64,12 @@ JAVA_HOME=/path/to/jdk-21 scripts/bench.sh full --dry-run  # print the Day 23 ma
 JAVA_HOME=/path/to/jdk-21 scripts/bench.sh full            # the Day 23 matrix (long)
 ```
 
-The script checks that both `mvn` and `java` are Java 21, prints the environment, builds the two jars with
-`mvn -q -pl miniq-server,miniq-benchmark -am -DskipTests package`, then runs the harness. A single invocation:
+The script checks that both `mvn` and `java` are Java 21 and (except for `--dry-run`) that no java process with
+`miniq-server.jar` on its command line is running, in which case it prints the pids and the `kill` command. A harness
+that is still running matches too (its `--server-jar` argument names the jar), so two matrices cannot overlap. It then
+prints the environment, builds the two jars with
+`mvn -q -pl miniq-server,miniq-benchmark -am -DskipTests package`, then runs the harness. SIGINT (Ctrl-C) or SIGTERM sent to the script stops the harness and the matrix; the script sends
+the harness SIGTERM in both cases and exits with 130 or 143. A single invocation:
 
 ```sh
 java -jar miniq-benchmark/target/miniq-benchmark.jar --scenario latency --rate 1000 --payload-bytes 1024 \
@@ -87,6 +93,12 @@ java -jar miniq-benchmark/target/miniq-benchmark.jar --scenario latency --rate 1
 
 ## Known limitations
 
+- **SIGKILL of the harness.** `kill -9` (or the OS out-of-memory killer) gives the harness no chance to run any code, so
+  the server child keeps running and listening, and in data-dir modes `data-<run-id>` stays in the output directory.
+  Stop the server with `kill <pid>` and delete the directory by hand. `scripts/bench.sh` refuses to start while such a
+  server is running; a direct `java -jar` invocation does not check. A leftover data directory is not detected.
+- **Interrupted runs.** A run cut short by SIGTERM or SIGINT may or may not append a record to `results.jsonl`; if it
+  does, the record has `valid: false`.
 - **Payload cap in data-dir modes.** With `--data-dir`, the broker accepts at most 256 MiB of payload in total (ACKed
   messages count too). A long Scenario A run with large payloads can reach it; the publish then fails with
   `PAYLOAD_LIMIT` and the run is marked invalid. Choose `--measure-ms` and payload size so that the total stays below
