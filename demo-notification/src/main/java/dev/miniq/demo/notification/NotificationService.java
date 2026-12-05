@@ -65,7 +65,7 @@ public class NotificationService {
             if (recent.size() == CAPACITY) recent.removeFirst();
             recent.addLast(notification);
         }
-        log.info(notification.message());
+        log.info(singleLine(notification.message()));
         return Optional.of(notification);
     }
 
@@ -81,6 +81,14 @@ public class NotificationService {
         if (event.item() == null || event.item().isBlank()) return "missing item";
         if (event.quantity() < 1) return "quantity below 1";
         return null;
+    }
+
+    /**
+     * Replaces control characters and Unicode line/paragraph separators with {@code _}, so customer or item
+     * text cannot start a forged log line. Only the logged copy changes, never the stored notification.
+     */
+    private static String singleLine(String text) {
+        return text.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "_");
     }
 
     private static String abbreviate(String payload) {

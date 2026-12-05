@@ -3,7 +3,10 @@ package dev.miniq.demo.notification;
 import java.time.Instant;
 import java.util.UUID;
 
-/** One notification produced from an {@link OrderCreated} event; {@code message} is the logged line. */
+/**
+ * One notification produced from an {@link OrderCreated} event. {@code message} is the logged line, except that
+ * the log copy has control characters replaced.
+ */
 public record Notification(UUID orderId, String customer, String item, int quantity, Instant createdAt,
                            Instant receivedAt, String message) {
 
