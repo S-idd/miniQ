@@ -8,8 +8,22 @@
 # total = (warmup + measure + drain) s x max(pilot-observed or offered rate) x bytes per message x 1.3. Publish cells have no drain.
 # The pilot rates below come from one short pilot run per cell (bench-results/pilot, git-ignored). Pilot runs are NOT results.
 # Windows: warmup 5 s and measure 15 s where the sizing allows it; otherwise warmup 2 s and the longest measure that fits; a cell whose measure would be under 5 s is skipped.
-# Estimated total wall time (model, not a measurement): 40.4 minutes for 25 invocations x 3 runs. Model: per run = warmup + measure + 1.5 s;
+# Estimated total wall time (model, not a measurement): 21.1 minutes for 21 invocations x 3 runs. Model: per run = warmup + measure + 1.5 s;
 #   a latency cell whose pilot had late_sends above 1% of sent_in_window is modelled as sends / (sends per second achieved in the pilot) when that is longer.
+# Day 23 part 2 adjustment: the four EVERY_WRITE latency cells (payload 128 and 1024 x 200 and 1000 msg/s) are NOT in this file. Their pilots
+# (warmup 2 s, measure 5 s, 1 run; pilot, not a result) had late sends above 1% of sent_in_window; replacement rates were then piloted, highest first:
+#   pilot, not a result: EVERY_WRITE latency payload=128 rate=1000 msg/s: late_sends 5000 of 5000 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=1024 rate=1000 msg/s: late_sends 5000 of 5000 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=128 rate=200 msg/s: late_sends 1000 of 1000 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=1024 rate=200 msg/s: late_sends 1000 of 1000 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=128 rate=50 msg/s: late_sends 229 of 250 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=1024 rate=50 msg/s: late_sends 227 of 250 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=128 rate=20 msg/s: late_sends 97 of 100 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=1024 rate=20 msg/s: late_sends 90 of 100 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=128 rate=10 msg/s: late_sends 44 of 50 in window (above 1%)
+#   pilot, not a result: EVERY_WRITE latency payload=1024 rate=10 msg/s: late_sends 48 of 50 in window (above 1%)
+# No rate passed for both payloads (rule: highest of 50, 20, 10 msg/s with late_sends within 1% for both payloads), so the EVERY_WRITE latency cells are dropped.
+# The latency scenario forces an fsync per publish and per ACK in EVERY_WRITE mode. The pilot data do not show why sends were late at the low rates.
 
 # publish payload=128 connections=1 mode=memory
 # pilot: approx 22900.0 msg/s, window sized to 186.2 MiB (limit 400 MiB)
@@ -64,16 +78,12 @@
 --scenario publish --connections 4 --payload-bytes 8192 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
 
 # latency payload=128 rate=200 mode=memory
-# pilot: approx 200 msg/s offered, window sized to 2.4 MiB (limit 400 MiB); pilot late_sends 116 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+# pilot: approx 200 msg/s offered, window sized to 2.4 MiB (limit 400 MiB); pilot late_sends 116 of 1000 in window (above 1%: the summarizer flags a cell SATURATED by that rule)
 --scenario latency --rate 200 --payload-bytes 128 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
 
 # latency payload=128 rate=200 mode=NONE
-# pilot: approx 200 msg/s offered, window sized to 1.0 MiB (limit 200 MiB); pilot late_sends 98 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+# pilot: approx 200 msg/s offered, window sized to 1.0 MiB (limit 200 MiB); pilot late_sends 98 of 1000 in window (above 1%: the summarizer flags a cell SATURATED by that rule)
 --scenario latency --rate 200 --payload-bytes 128 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
-
-# latency payload=128 rate=200 mode=EVERY_WRITE
-# pilot: approx 200 msg/s offered, window sized to 1.0 MiB (limit 200 MiB); pilot late_sends 1000 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
---scenario latency --rate 200 --payload-bytes 128 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
 
 # latency payload=128 rate=1000 mode=memory
 # pilot: approx 1000 msg/s offered, window sized to 12.2 MiB (limit 400 MiB); pilot late_sends 19 of 5000 in window
@@ -83,21 +93,13 @@
 # pilot: approx 1000 msg/s offered, window sized to 4.8 MiB (limit 200 MiB); pilot late_sends 12 of 5000 in window
 --scenario latency --rate 1000 --payload-bytes 128 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
 
-# latency payload=128 rate=1000 mode=EVERY_WRITE
-# pilot: approx 1000 msg/s offered, window sized to 4.8 MiB (limit 200 MiB); pilot late_sends 5000 of 5000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
---scenario latency --rate 1000 --payload-bytes 128 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
-
 # latency payload=1024 rate=200 mode=memory
-# pilot: approx 200 msg/s offered, window sized to 9.1 MiB (limit 400 MiB); pilot late_sends 75 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+# pilot: approx 200 msg/s offered, window sized to 9.1 MiB (limit 400 MiB); pilot late_sends 75 of 1000 in window (above 1%: the summarizer flags a cell SATURATED by that rule)
 --scenario latency --rate 200 --payload-bytes 1024 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
 
 # latency payload=1024 rate=200 mode=NONE
-# pilot: approx 200 msg/s offered, window sized to 7.6 MiB (limit 200 MiB); pilot late_sends 76 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+# pilot: approx 200 msg/s offered, window sized to 7.6 MiB (limit 200 MiB); pilot late_sends 76 of 1000 in window (above 1%: the summarizer flags a cell SATURATED by that rule)
 --scenario latency --rate 200 --payload-bytes 1024 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
-
-# latency payload=1024 rate=200 mode=EVERY_WRITE
-# pilot: approx 200 msg/s offered, window sized to 7.6 MiB (limit 200 MiB); pilot late_sends 1000 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
---scenario latency --rate 200 --payload-bytes 1024 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
 
 # latency payload=1024 rate=1000 mode=memory
 # pilot: approx 1000 msg/s offered, window sized to 45.5 MiB (limit 400 MiB); pilot late_sends 5 of 5000 in window
@@ -106,10 +108,6 @@
 # latency payload=1024 rate=1000 mode=NONE
 # pilot: approx 1000 msg/s offered, window sized to 38.1 MiB (limit 200 MiB); pilot late_sends 13 of 5000 in window
 --scenario latency --rate 1000 --payload-bytes 1024 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
-
-# latency payload=1024 rate=1000 mode=EVERY_WRITE
-# pilot: approx 1000 msg/s offered, window sized to 38.1 MiB (limit 200 MiB); pilot late_sends 5000 of 5000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
---scenario latency --rate 1000 --payload-bytes 1024 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
 
 # SKIPPED publish payload=1024 connections=4 mode=NONE
 # pilot: approx 29695.7 msg/s; sizing: (warmup + measure) would have to be at most 5.3 s to stay under 200 MiB; measure would be under 5 s
