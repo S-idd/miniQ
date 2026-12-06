@@ -62,6 +62,8 @@ Requires Maven running on Java 21. If your default JDK is not 21, set `JAVA_HOME
 JAVA_HOME=/path/to/jdk-21 scripts/bench.sh quick           # about 20 s; smoke check, not a result
 JAVA_HOME=/path/to/jdk-21 scripts/bench.sh full --dry-run  # print the Day 23 matrix commands
 JAVA_HOME=/path/to/jdk-21 scripts/bench.sh full            # the Day 23 matrix (long)
+JAVA_HOME=/path/to/jdk-21 scripts/bench.sh headline --dry-run   # print the headline invocations
+JAVA_HOME=/path/to/jdk-21 scripts/bench.sh headline        # the headline matrix (see below)
 ```
 
 The script checks that both `mvn` and `java` are Java 21 and (except for `--dry-run`) that no java process with
@@ -78,6 +80,40 @@ java -jar miniq-benchmark/target/miniq-benchmark.jar --scenario latency --rate 1
 
 `java -jar miniq-benchmark/target/miniq-benchmark.jar` with no arguments prints all options. Results go to
 `bench-results/` (git-ignored); set `BENCH_OUT` to change it for the script.
+
+## Headline matrix and summarizer
+
+`scripts/bench.sh headline` runs exactly the non-comment lines of `scripts/headline-matrix.txt`, one harness invocation
+(three runs) per line; `--dry-run` prints them. A real headline run refuses to start on a dirty git tree, because every
+result records the commit hash. The file starts with the machine's RAM, the server heap setting and the sizing rules, and
+each cell has a comment line with the pilot rate it was sized from.
+
+**Sizing.** The broker keeps every message: in memory mode in the server heap, in data-dir modes up to 256 MiB of payload per
+server process (ACKed messages count too). On the 8 GiB benchmark machine every invocation sets `--server-heap 1g`; memory
+mode counts each retained message as payload bytes plus 200 bytes and keeps the total below 400 MiB; data-dir modes keep
+the total payload below 200 MiB. The total is `(warmup + measure + drain) seconds x max(pilot-observed or offered rate) x bytes
+per message x 1.3`. The rates come from one short pilot run per cell (warmup 2 s, measure 5 s, or shorter where even that
+would break the rules), written to a separate directory (`bench-results/pilot`) and not reported as results. A cell whose
+measure window would have to be under 5 s is skipped; the matrix file lists each skipped cell with its reason.
+
+**Summarizer.** After a run, `results.jsonl` is turned into Markdown tables with
+
+```sh
+java -cp miniq-benchmark/target/miniq-benchmark.jar dev.miniq.benchmark.ResultsSummarizer --summarize bench-results/results.jsonl
+```
+
+- Only records with `valid: true` enter the tables. Invalid runs are listed in their own section; a line that cannot be
+  read is listed too and makes the command exit with status 1.
+- Runs are grouped by their full parameter set (the `params` object, including the requested `runs`). Each cell shows
+  `median [min, max]` over its valid runs, computed with `Aggregate` (median of an even count is the mean of the two
+  middle values).
+- Latency unit rule: the harness records nanoseconds; the tables show microseconds as `ns / 1000`, rounded half-up to one
+  decimal. Throughput is shown in messages/s (one decimal) and MiB/s (three decimals).
+- A cell with fewer valid runs than the requested `runs` is flagged `INCOMPLETE`.
+- A latency cell is flagged `SATURATED` when `late_sends` exceeds 1% of `sent_in_window` in at least one of its valid runs
+  (exactly 1% does not). The percentiles of such a cell include producer-side queueing and are not latency figures for the
+  offered rate. Note that `late_sends` counts sends more than 1 ms behind their intended time, so scheduler or timer jitter
+  on the machine can also raise it at low rates, not only a saturated broker.
 
 ## What is measured and what is not
 
@@ -119,4 +155,6 @@ java -jar miniq-benchmark/target/miniq-benchmark.jar --scenario latency --rate 1
 
 ## Results
 
-Day 23. No numbers are published yet; numbers from the Day 22 smoke runs were only used to check that the harness works.
+No numbers are published yet. Day 23 part 1 added the summarizer, the sizing pilot (not a result) and the headline matrix;
+the measurement and its write-up follow in part 2. Numbers from smoke runs and pilots were only used to check that the
+harness works and to size the matrix.
