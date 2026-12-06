@@ -1,0 +1,127 @@
+# MiniQ headline matrix (Day 23). One harness invocation per line; scripts/bench.sh headline runs exactly the non-comment lines.
+# bench.sh appends --server-jar, --out and --git-commit to every line.
+# Machine: Apple A18 Pro, 6 cores, RAM 8589934592 bytes (8 GiB). Every invocation sets --server-heap 1g (all three server modes).
+# Sizing rules (the broker keeps every message; totals include warmup, measure and drain; margin 1.3):
+#   1. every memory-mode invocation sets --server-heap 1g;
+#   2. memory mode counts each retained message as payload bytes + 200 bytes overhead; total below 400 MiB;
+#   3. data-dir modes (NONE, EVERY_WRITE) keep the total payload below 200 MiB (broker cap: 256 MiB per process).
+# total = (warmup + measure + drain) s x max(pilot-observed or offered rate) x bytes per message x 1.3. Publish cells have no drain.
+# The pilot rates below come from one short pilot run per cell (bench-results/pilot, git-ignored). Pilot runs are NOT results.
+# Windows: warmup 5 s and measure 15 s where the sizing allows it; otherwise warmup 2 s and the longest measure that fits; a cell whose measure would be under 5 s is skipped.
+# Estimated total wall time (model, not a measurement): 40.4 minutes for 25 invocations x 3 runs. Model: per run = warmup + measure + 1.5 s;
+#   a latency cell whose pilot had late_sends above 1% of sent_in_window is modelled as sends / (sends per second achieved in the pilot) when that is longer.
+
+# publish payload=128 connections=1 mode=memory
+# pilot: approx 22900.0 msg/s, window sized to 186.2 MiB (limit 400 MiB)
+--scenario publish --connections 1 --payload-bytes 128 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=128 connections=1 mode=NONE
+# pilot: approx 20026.6 msg/s, window sized to 63.6 MiB (limit 200 MiB)
+--scenario publish --connections 1 --payload-bytes 128 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=128 connections=1 mode=EVERY_WRITE
+# pilot: approx 250.8 msg/s, window sized to 0.8 MiB (limit 200 MiB)
+--scenario publish --connections 1 --payload-bytes 128 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=128 connections=4 mode=memory
+# pilot: approx 41916.2 msg/s, window sized to 340.9 MiB (limit 400 MiB)
+--scenario publish --connections 4 --payload-bytes 128 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=128 connections=4 mode=NONE
+# pilot: approx 34675.0 msg/s, window sized to 110.1 MiB (limit 200 MiB)
+--scenario publish --connections 4 --payload-bytes 128 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=128 connections=4 mode=EVERY_WRITE
+# pilot: approx 255.2 msg/s, window sized to 0.8 MiB (limit 200 MiB)
+--scenario publish --connections 4 --payload-bytes 128 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=1024 connections=1 mode=memory
+# pilot: approx 18513.6 msg/s, window sized to 393.3 MiB (limit 400 MiB)
+--scenario publish --connections 1 --payload-bytes 1024 --server-mode memory --warmup-ms 2000 --measure-ms 12000 --runs 3 --server-heap 1g
+
+# publish payload=1024 connections=1 mode=NONE
+# pilot: approx 16328.2 msg/s, window sized to 186.6 MiB (limit 200 MiB)
+--scenario publish --connections 1 --payload-bytes 1024 --server-mode NONE --warmup-ms 2000 --measure-ms 7000 --runs 3 --server-heap 1g
+
+# publish payload=1024 connections=1 mode=EVERY_WRITE
+# pilot: approx 248.0 msg/s, window sized to 6.3 MiB (limit 200 MiB)
+--scenario publish --connections 1 --payload-bytes 1024 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=1024 connections=4 mode=memory
+# pilot: approx 36422.2 msg/s, window sized to 386.9 MiB (limit 400 MiB)
+--scenario publish --connections 4 --payload-bytes 1024 --server-mode memory --warmup-ms 2000 --measure-ms 5000 --runs 3 --server-heap 1g
+
+# publish payload=1024 connections=4 mode=EVERY_WRITE
+# pilot: approx 242.2 msg/s, window sized to 6.1 MiB (limit 200 MiB)
+--scenario publish --connections 4 --payload-bytes 1024 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=8192 connections=1 mode=EVERY_WRITE
+# pilot: approx 232.0 msg/s, window sized to 47.1 MiB (limit 200 MiB)
+--scenario publish --connections 1 --payload-bytes 8192 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# publish payload=8192 connections=4 mode=EVERY_WRITE
+# pilot: approx 251.2 msg/s, window sized to 51.0 MiB (limit 200 MiB)
+--scenario publish --connections 4 --payload-bytes 8192 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g
+
+# latency payload=128 rate=200 mode=memory
+# pilot: approx 200 msg/s offered, window sized to 2.4 MiB (limit 400 MiB); pilot late_sends 116 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 200 --payload-bytes 128 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=128 rate=200 mode=NONE
+# pilot: approx 200 msg/s offered, window sized to 1.0 MiB (limit 200 MiB); pilot late_sends 98 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 200 --payload-bytes 128 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=128 rate=200 mode=EVERY_WRITE
+# pilot: approx 200 msg/s offered, window sized to 1.0 MiB (limit 200 MiB); pilot late_sends 1000 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 200 --payload-bytes 128 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=128 rate=1000 mode=memory
+# pilot: approx 1000 msg/s offered, window sized to 12.2 MiB (limit 400 MiB); pilot late_sends 19 of 5000 in window
+--scenario latency --rate 1000 --payload-bytes 128 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=128 rate=1000 mode=NONE
+# pilot: approx 1000 msg/s offered, window sized to 4.8 MiB (limit 200 MiB); pilot late_sends 12 of 5000 in window
+--scenario latency --rate 1000 --payload-bytes 128 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=128 rate=1000 mode=EVERY_WRITE
+# pilot: approx 1000 msg/s offered, window sized to 4.8 MiB (limit 200 MiB); pilot late_sends 5000 of 5000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 1000 --payload-bytes 128 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=1024 rate=200 mode=memory
+# pilot: approx 200 msg/s offered, window sized to 9.1 MiB (limit 400 MiB); pilot late_sends 75 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 200 --payload-bytes 1024 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=1024 rate=200 mode=NONE
+# pilot: approx 200 msg/s offered, window sized to 7.6 MiB (limit 200 MiB); pilot late_sends 76 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 200 --payload-bytes 1024 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=1024 rate=200 mode=EVERY_WRITE
+# pilot: approx 200 msg/s offered, window sized to 7.6 MiB (limit 200 MiB); pilot late_sends 1000 of 1000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 200 --payload-bytes 1024 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=1024 rate=1000 mode=memory
+# pilot: approx 1000 msg/s offered, window sized to 45.5 MiB (limit 400 MiB); pilot late_sends 5 of 5000 in window
+--scenario latency --rate 1000 --payload-bytes 1024 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=1024 rate=1000 mode=NONE
+# pilot: approx 1000 msg/s offered, window sized to 38.1 MiB (limit 200 MiB); pilot late_sends 13 of 5000 in window
+--scenario latency --rate 1000 --payload-bytes 1024 --server-mode NONE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# latency payload=1024 rate=1000 mode=EVERY_WRITE
+# pilot: approx 1000 msg/s offered, window sized to 38.1 MiB (limit 200 MiB); pilot late_sends 5000 of 5000 in window (above 1%: the summarizer will flag this cell SATURATED unless Part 2 differs)
+--scenario latency --rate 1000 --payload-bytes 1024 --server-mode EVERY_WRITE --warmup-ms 5000 --measure-ms 15000 --runs 3 --server-heap 1g --drain-ms 10000
+
+# SKIPPED publish payload=1024 connections=4 mode=NONE
+# pilot: approx 29695.7 msg/s; sizing: (warmup + measure) would have to be at most 5.3 s to stay under 200 MiB; measure would be under 5 s
+
+# SKIPPED publish payload=8192 connections=1 mode=memory
+# pilot: approx 7684.0 msg/s; sizing: (warmup + measure) would have to be at most 5.0 s to stay under 400 MiB; measure would be under 5 s
+
+# SKIPPED publish payload=8192 connections=1 mode=NONE
+# pilot: approx 6390.0 msg/s; sizing: (warmup + measure) would have to be at most 3.1 s to stay under 200 MiB; measure would be under 5 s
+
+# SKIPPED publish payload=8192 connections=4 mode=memory
+# pilot: approx 16055.0 msg/s; sizing: (warmup + measure) would have to be at most 2.4 s to stay under 400 MiB; measure would be under 5 s
+
+# SKIPPED publish payload=8192 connections=4 mode=NONE
+# pilot: approx 12135.0 msg/s; sizing: (warmup + measure) would have to be at most 1.6 s to stay under 200 MiB; measure would be under 5 s
