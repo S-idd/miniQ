@@ -19,3 +19,6 @@ hs_err_pid*
 data/
 .DS_Store
 *.log
+
+# Benchmark output (scripts/bench.sh)
+bench-results/
