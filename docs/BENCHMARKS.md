@@ -155,6 +155,175 @@ java -cp miniq-benchmark/target/miniq-benchmark.jar dev.miniq.benchmark.ResultsS
 
 ## Results
 
-No numbers are published yet. Day 23 part 1 added the summarizer, the sizing pilot (not a result) and the headline matrix;
-the measurement and its write-up follow in part 2. Numbers from smoke runs and pilots were only used to check that the
-harness works and to size the matrix.
+Date: 2026-12-06 (local time UTC+05:30). All numbers in this section come from the summarizer applied to the committed raw
+records `docs/benchmark-data/2026-12-06-macos-arm64.jsonl`, except the environment block and the control-run drift below.
+Pilot runs used for sizing are not results and are not in the data file.
+
+### Environment
+
+| | |
+|---|---|
+| Machine | Apple A18 Pro, 6 cores, 8 GiB RAM (8589934592 bytes) |
+| OS | macOS 26.5.2, aarch64 (`Darwin 25.5.0`) |
+| JDK | Oracle 21.0.11+9-LTS-211 for broker and harness (Maven 3.9.16) |
+| Broker | `miniq-server.jar` started by the harness as its own process, `-Xmx1g`, `--max-in-flight 16`, `--port 0`; data-dir modes add `--data-dir <fresh dir> --fsync NONE` or `--fsync EVERY_WRITE` |
+| Code measured | git commit `d4361e084d506db22923eac20cdac36a99697361` (clean tree, recorded in every record) |
+| Matrix run | 2026-12-06 13:03:52 to 13:24:13, on AC Power, no thermal or performance warning recorded at the start, at five-minute intervals during the run, or afterwards |
+| Rerun and control runs | 2026-12-06 13:28:39 to 13:31:25, on Battery Power (see "Reruns and drift") |
+| Load | one machine, loopback TCP; harness and broker share the CPU and the 8 GiB of RAM |
+
+Commands (run from the repository root; `JAVA_HOME` is set for the command only):
+
+```sh
+JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home scripts/bench.sh headline
+```
+
+This runs the 21 lines of `scripts/headline-matrix.txt` at the measured commit; `bench.sh` adds
+`--server-jar miniq-server/target/miniq-server.jar --out bench-results --git-commit <commit>` to each line. The rerun and the two
+control invocations were run directly with the same appended arguments:
+
+```sh
+java -jar miniq-benchmark/target/miniq-benchmark.jar --scenario latency --rate 200 --payload-bytes 1024 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 4 --server-heap 1g --drain-ms 10000
+java -jar miniq-benchmark/target/miniq-benchmark.jar --scenario publish --connections 1 --payload-bytes 128 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 2 --server-heap 1g
+java -jar miniq-benchmark/target/miniq-benchmark.jar --scenario latency --rate 200 --payload-bytes 128 --server-mode memory --warmup-ms 5000 --measure-ms 15000 --runs 2 --server-heap 1g --drain-ms 10000
+```
+
+The tables below are the output of
+`java -cp miniq-benchmark/target/miniq-benchmark.jar dev.miniq.benchmark.ResultsSummarizer --summarize docs/benchmark-data/2026-12-06-macos-arm64.jsonl`,
+pasted verbatim between the markers. Its own headings appear inside this section.
+
+<!-- BEGIN GENERATED RESULTS -->
+# MiniQ benchmark summary
+
+Source: `2026-12-06-macos-arm64.jsonl`
+
+Records: 71 read, 71 valid, 0 invalid, 0 unreadable.
+
+Cell values are `median [min, max]` over the valid runs of the cell (median of an even count is the mean of
+the two middle values). Latency percentiles are nearest-rank. Latency unit rule: microseconds = nanoseconds / 1000,
+rounded half-up to one decimal. Throughput: messages/s one decimal, MiB/s (2^20 bytes) three decimals.
+INCOMPLETE = fewer valid runs than requested. SATURATED = in at least one valid run `late_sends` exceeded 1% of
+`sent_in_window` (the offered rate was not sustained; the percentiles then include producer-side queueing).
+
+## Publish throughput (closed loop)
+
+| payload B | connections | server mode | warmup ms | measure ms | heap | max-in-flight | valid/requested | messages/s | MiB/s | flags |
+|---:|---:|---|---:|---:|---|---:|---:|---|---|---|
+| 128 | 1 | memory | 5000 | 15000 | 1g | 16 | 2/2 | 22983.9 [22674.5, 23293.4] | 2.806 [2.768, 2.843] |  |
+| 128 | 1 | memory | 5000 | 15000 | 1g | 16 | 3/3 | 21890.2 [21706.0, 22300.6] | 2.672 [2.650, 2.722] |  |
+| 128 | 1 | NONE | 5000 | 15000 | 1g | 16 | 3/3 | 19634.8 [19500.5, 19837.3] | 2.397 [2.380, 2.422] |  |
+| 128 | 1 | EVERY_WRITE | 5000 | 15000 | 1g | 16 | 3/3 | 252.7 [252.3, 252.8] | 0.031 [0.031, 0.031] |  |
+| 128 | 4 | memory | 5000 | 15000 | 1g | 16 | 3/3 | 40646.9 [40190.3, 42657.3] | 4.962 [4.906, 5.207] |  |
+| 128 | 4 | NONE | 5000 | 15000 | 1g | 16 | 3/3 | 35130.5 [34478.1, 35695.3] | 4.288 [4.209, 4.357] |  |
+| 128 | 4 | EVERY_WRITE | 5000 | 15000 | 1g | 16 | 3/3 | 255.4 [253.6, 256.1] | 0.031 [0.031, 0.031] |  |
+| 1024 | 1 | memory | 2000 | 12000 | 1g | 16 | 3/3 | 17781.2 [17717.3, 18804.7] | 17.364 [17.302, 18.364] |  |
+| 1024 | 1 | NONE | 2000 | 7000 | 1g | 16 | 3/3 | 16286.0 [16268.1, 16351.9] | 15.904 [15.887, 15.969] |  |
+| 1024 | 1 | EVERY_WRITE | 5000 | 15000 | 1g | 16 | 3/3 | 248.7 [248.5, 263.3] | 0.243 [0.243, 0.257] |  |
+| 1024 | 4 | memory | 2000 | 5000 | 1g | 16 | 3/3 | 35951.2 [35922.4, 38432.6] | 35.109 [35.080, 37.532] |  |
+| 1024 | 4 | EVERY_WRITE | 5000 | 15000 | 1g | 16 | 3/3 | 251.4 [250.5, 253.2] | 0.246 [0.245, 0.247] |  |
+| 8192 | 1 | EVERY_WRITE | 5000 | 15000 | 1g | 16 | 3/3 | 235.7 [218.3, 236.8] | 1.841 [1.706, 1.850] |  |
+| 8192 | 4 | EVERY_WRITE | 5000 | 15000 | 1g | 16 | 3/3 | 251.6 [250.1, 252.5] | 1.966 [1.954, 1.973] |  |
+
+## Latency (open loop, receive time minus intended send time)
+
+| payload B | rate/s | server mode | warmup ms | measure ms | heap | max-in-flight | valid/requested | late sends / sent in window | p50 µs | p95 µs | p99 µs | p99.9 µs | max µs | flags |
+|---:|---:|---|---:|---:|---|---:|---:|---:|---|---|---|---|---|---|
+| 128 | 200 | memory | 5000 | 15000 | 1g | 16 | 2/2 | 341 / 6000 | 1211.1 [1210.4, 1211.7] | 1355.6 [1317.2, 1394.0] | 1513.7 [1422.8, 1604.6] | 1991.7 [1616.4, 2367.0] | 2530.8 [1638.9, 3422.7] | SATURATED |
+| 128 | 200 | memory | 5000 | 15000 | 1g | 16 | 3/3 | 411 / 9000 | 1212.6 [1208.5, 1214.2] | 1320.4 [1276.9, 1333.0] | 1448.2 [1399.9, 1457.3] | 1795.1 [1679.4, 2191.7] | 2718.4 [2314.0, 3864.3] | SATURATED |
+| 128 | 200 | NONE | 5000 | 15000 | 1g | 16 | 3/3 | 377 / 9000 | 1238.0 [1233.0, 1239.9] | 1355.2 [1323.6, 1407.3] | 1465.1 [1458.9, 1528.5] | 1791.9 [1670.6, 1955.6] | 3342.1 [3012.0, 3856.9] | SATURATED |
+| 128 | 1000 | memory | 5000 | 15000 | 1g | 16 | 3/3 | 127 / 45000 | 383.4 [379.0, 386.9] | 403.1 [401.2, 408.5] | 432.8 [432.5, 445.5] | 6152.1 [4989.5, 7052.8] | 12044.3 [11506.6, 12517.1] |  |
+| 128 | 1000 | NONE | 5000 | 15000 | 1g | 16 | 3/3 | 125 / 45000 | 395.7 [394.0, 396.9] | 423.6 [419.7, 426.3] | 469.9 [458.9, 528.9] | 5703.2 [4250.3, 6041.3] | 11365.4 [8551.3, 14034.8] |  |
+| 1024 | 200 | memory | 5000 | 15000 | 1g | 16 | 3/3 | 939 / 9000 | 1268.1 [1266.9, 1288.0] | 1393.1 [1362.3, 2186.5] | 1495.5 [1479.8, 2777.3] | 2122.8 [1903.0, 7801.0] | 6606.5 [4849.5, 13919.7] | SATURATED |
+| 1024 | 200 | memory | 5000 | 15000 | 1g | 16 | 4/4 | 590 / 12000 | 1268.3 [1268.1, 1274.5] | 1395.2 [1362.5, 1462.9] | 1506.5 [1485.1, 1616.4] | 2235.2 [1833.3, 24778.2] | 4900.1 [4521.8, 38978.5] | SATURATED |
+| 1024 | 200 | NONE | 5000 | 15000 | 1g | 16 | 3/3 | 335 / 9000 | 1315.8 [1310.7, 1317.6] | 1417.7 [1404.8, 1456.3] | 1548.1 [1529.4, 1570.8] | 1886.0 [1714.8, 2356.2] | 4745.3 [3048.8, 6058.6] | SATURATED |
+| 1024 | 1000 | memory | 5000 | 15000 | 1g | 16 | 3/3 | 126 / 45000 | 434.4 [433.0, 436.8] | 460.3 [460.0, 465.1] | 507.0 [506.4, 507.8] | 4376.9 [4038.6, 4461.1] | 7820.9 [7294.3, 9261.1] |  |
+| 1024 | 1000 | NONE | 5000 | 15000 | 1g | 16 | 3/3 | 161 / 45000 | 466.2 [462.3, 469.9] | 495.5 [491.5, 497.4] | 547.0 [540.3, 565.3] | 4608.3 [3943.3, 4789.3] | 6886.5 [6301.3, 7646.2] |  |
+
+## Invalid runs (excluded from the tables above)
+
+none
+
+<!-- END GENERATED RESULTS -->
+
+### How to read this
+
+- **messages/s** is the number of `PUBLISH` commands per second whose `OK` arrived inside the measurement window, with the
+  connections of the cell publishing in a closed loop (one outstanding command per connection). **MiB/s** is the payload
+  bytes of those messages per second (2^20 bytes per MiB), without protocol overhead.
+- **Latency** is the time from a message's intended send time to its receipt in the consumer's handler, in microseconds,
+  at a fixed offered rate (open loop). `p50`, `p95`, `p99` and `p99.9` are nearest-rank percentiles; `max` is the largest
+  sample. The ACK round trip is not timed.
+- A cell shows `median [min, max]` over the valid runs of that cell (three runs unless the `valid/requested` column says
+  otherwise). The median of an even number of runs is the mean of the middle two.
+- The tables describe this broker and this load generator on one machine over loopback, with both sharing the CPU and
+  the 8 GiB of RAM. The warmup and measure windows differ between rows where the sizing rules required it (columns
+  `warmup ms` and `measure ms`); rows with different windows are separate cells.
+
+### Cells not measured
+
+Nine of the 30 cells in the original plan are not in the tables. Each skipped publish cell is listed with its reason at the
+end of `scripts/headline-matrix.txt`.
+
+- **Publish, payload 1024, 4 connections, NONE** and **publish, payload 8192, 1 and 4 connections, memory and NONE**
+  (five cells): the measure window would have had to be under 5 s. The broker keeps every message: with `--data-dir` it
+  accepts at most 256 MiB of payload per server process (ACKed messages count too), and in memory mode every message stays
+  in the server heap, on a machine with 8 GiB of RAM. The sizing rules were: `--server-heap 1g` for every invocation;
+  in memory mode each retained message counts as its payload plus 200 bytes and the total stays below 400 MiB; in data-dir
+  modes the total payload stays below 200 MiB; the total is `(warmup + measure + drain) x rate x bytes per message x 1.3`,
+  using the rate seen in one short pilot run per cell. A cell whose measure window would be under 5 s was skipped.
+- **Latency, EVERY_WRITE** (four cells, payloads 128 and 1024 at 200 and 1000 messages/s): dropped; see the next section.
+
+### The EVERY_WRITE latency decision
+
+The matrix first had four `EVERY_WRITE` latency cells (payloads 128 and 1024, offered rates 200 and 1000 messages/s). In the
+sizing pilots every send was late for all four. They were to be replaced by two cells at the highest of 50, 20 and 10
+messages/s for which both payloads stayed within 1% late sends in a pilot (one run, warmup 2 s, measure 5 s). At each of
+the three rates, more than 1% of the sends were late for both payloads, so no rate qualified and the `EVERY_WRITE` latency
+cells were dropped. The pilot figures are in the header of `scripts/headline-matrix.txt`, labelled as pilots and not results.
+The harness documentation above states that in this mode every publish and ACK is forced to disk under the per-topic lock,
+and the latency scenario sends an ACK for each message. Why sends were still late at the lowest rates is possible
+explanation, not tested: wake-up lateness at low rates (see the next section) and the disk wait on the producer's critical path.
+The tables therefore contain no latency figure for `EVERY_WRITE`.
+
+### SATURATED and INCOMPLETE flags
+
+`INCOMPLETE` marks a cell with fewer valid runs than requested; no cell in the tables has it, and the invalid-runs section
+of the generated output reads "none". `SATURATED` is set by a fixed rule: in at least one valid run of the cell, more than
+1% of the messages in the window were sent more than 1 ms after their intended time.
+
+The latency rows with an offered rate of 200 messages/s and server mode memory or NONE (payloads 128 and 1024, including
+the rerun and control rows described below) carry the flag; the rows at 1000 messages/s do not. In the table the `p50` cells
+of the 200 messages/s rows are higher than the `p50` cells of the 1000 messages/s rows with the same payload and server
+mode. Every valid run has zero lost and zero duplicate messages (a valid run requires it). The 1%-late rule flags the 200
+messages/s rows, and their percentiles include whatever delayed those sends. Why sends are late at 200 messages/s and not
+at 1000 messages/s is possible explanation, not tested: timer wake-up jitter when the harness thread sleeps longer between
+sends, or CPU power-state behaviour when the machine is less busy. No experiment here separates these from other causes.
+The flagged rows should not be read as the latency of the broker at that offered rate.
+
+### Reruns and drift
+
+- **Rerun.** The matrix row for latency, payload 1024, 200 messages/s, memory (three runs) had a p99 spread (max minus min,
+  divided by the median) above the 20% rerun threshold. It was rerun once with identical parameters except `--runs 4`;
+  the summarizer groups by the full parameter set, so it appears as its own row (`valid/requested` 4/4), next to the
+  original row (3/3). Both rows are kept. No other cell exceeded the threshold in its headline metric (messages/s for
+  publish, p99 for latency).
+- **Control runs (drift check).** At the end, the first publish cell (payload 128, 1 connection, memory) and the first
+  latency cell (payload 128, 200 messages/s, memory) were run again with `--runs 2`; they are the rows with
+  `valid/requested` 2/2. Control median compared with the original 3/3 cell median, computed as
+  (control median minus original median) divided by original median: messages/s +5.0%, p50 -0.1%, p99 +4.5%.
+  These are differences between two cells of the tables above, computed from the committed data file.
+- **Power state of the extra runs.** The machine was unplugged at 13:27:57, after the matrix run had finished (13:24:13)
+  and before the rerun and control runs started (13:28:39). The 63 matrix runs were on AC Power; the 8 rerun and control
+  runs were on Battery Power at full charge. Whether the power source affects these figures was not tested, so the drift
+  above mixes a time difference and a power-source difference.
+
+### Not claimed
+
+- No durability guarantee beyond what the `NONE` and `EVERY_WRITE` fsync modes of the broker do; what the operating
+  system does on `force()` (for example whether it reaches the storage medium) was not examined.
+- No comparison with any other system.
+- No network, multi-node, replicated or partitioned figures: one node, loopback TCP only.
+- No claim about other hardware, other operating systems or other JDKs.
+- No latency figure for `EVERY_WRITE`, and no figure for the skipped cells.
+- Three runs per cell (two for the control rows) show the spread of those runs only; they are not a confidence interval.
+- The single-run pilots that sized the matrix are not results.
