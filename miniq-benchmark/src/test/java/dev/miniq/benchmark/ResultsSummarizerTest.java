@@ -208,6 +208,30 @@ class ResultsSummarizerTest {
     }
 
     @Test
+    void runsRequestedIsPartOfTheCellKey() {
+        // Same payload, connections, mode, warmup, measure, heap and max-in-flight; only the requested runs differ.
+        // Group A, runs=3: msgs 4000, 6000, 5000 -> sorted 4000, 5000, 6000: median 5000, min 4000, max 6000.
+        //                  MiB 4, 6, 5 -> median 5, min 4, max 6. Valid/requested 3/3.
+        // Group B, runs=2: msgs 100, 300 -> median (100 + 300) / 2 = 200, min 100, max 300.
+        //                  MiB 1, 3 -> median 2, min 1, max 3. Valid/requested 2/2.
+        // If the requested runs were ignored the five records would pool into one cell (5/3 or 5/2, median 4000.0).
+        // Row order: payload, connections and mode are equal, so the tie-break is the canonical params text,
+        // where "runs=2.0" sorts before "runs=3.0": group B first, then group A.
+        String out = md(
+                publish("k1", true, null, 2048, 2, "memory", 3, 4000, 4),
+                publish("k2", true, null, 2048, 2, "memory", 2, 100, 1),
+                publish("k3", true, null, 2048, 2, "memory", 3, 6000, 6),
+                publish("k4", true, null, 2048, 2, "memory", 2, 300, 3),
+                publish("k5", true, null, 2048, 2, "memory", 3, 5000, 5));
+        String table = section(out, "Publish");
+        List<String> rows = table.lines().filter(l -> l.matches("\\| \\d+ \\|.*")).toList();
+        assertThat(rows).containsExactly(
+                "| 2048 | 2 | memory | 1000 | 3000 | 1g | 16 | 2/2 | 200.0 [100.0, 300.0] | 2.000 [1.000, 3.000] |  |",
+                "| 2048 | 2 | memory | 1000 | 3000 | 1g | 16 | 3/3 | 5000.0 [4000.0, 6000.0] | 5.000 [4.000, 6.000] |  |");
+        assertThat(table).doesNotContain("5/3").doesNotContain("5/5").doesNotContain("5/2");
+    }
+
+    @Test
     void rowsAreSortedByPayloadThenConnectionsThenMode() {
         String out = md(
                 publish("o1", true, null, 8192, 1, "memory", 1, 1, 1),

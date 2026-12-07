@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Minimal strict JSON reader for the lines written by {@link JsonLine} (no dependency on a JSON library).
+ * Minimal JSON reader for the lines written by {@link JsonLine} (no dependency on a JSON library). It accepts the
+ * lines the harness writes; it is not a strict JSON validator and is more lenient than JSON for some numbers
+ * (for example {@code 01}, {@code 1.} and {@code -.5}) and for signed four-digit unicode escapes in strings.
  * Objects become {@link LinkedHashMap}, arrays {@link ArrayList}, strings {@link String}, numbers
  * {@link Double}, booleans {@link Boolean} and {@code null} becomes Java {@code null}. Anything after the
  * top-level value, or any malformed input, throws {@link IllegalArgumentException}.
