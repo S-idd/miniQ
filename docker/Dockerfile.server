@@ -1,0 +1,52 @@
+# MiniQ broker image. The build context is the repository root:
+#   docker compose build miniq
+# Tests are NOT run here (-DskipTests): CI runs `mvn clean verify` on every pull request.
+
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+
+# Poms first, so the dependency layer is reused when only sources change. The parent pom lists every
+# module, so Maven needs every module pom even though only miniq-server and what it needs are built.
+COPY pom.xml ./
+COPY demo-consumer/pom.xml demo-consumer/
+COPY demo-e2e/pom.xml demo-e2e/
+COPY demo-notification/pom.xml demo-notification/
+COPY demo-orders/pom.xml demo-orders/
+COPY demo-producer/pom.xml demo-producer/
+COPY miniq-benchmark/pom.xml miniq-benchmark/
+COPY miniq-chaos/pom.xml miniq-chaos/
+COPY miniq-client/pom.xml miniq-client/
+COPY miniq-core/pom.xml miniq-core/
+COPY miniq-server/pom.xml miniq-server/
+COPY miniq-spring-boot-starter/pom.xml miniq-spring-boot-starter/
+# The retry flag is there because Maven Central sometimes answers 429 to shared networks.
+# sharing=locked lets only one image build at a time run Maven against the shared repository cache.
+RUN --mount=type=cache,id=miniq-m2,target=/root/.m2,sharing=locked \
+    mvn -B -ntp -Daether.connector.http.retryHandler.count=5 \
+        -pl miniq-server -am dependency:go-offline -DexcludeGroupIds=dev.miniq
+
+# .dockerignore admits only poms and */src/main.
+COPY . ./
+# The last two commands fail the build if the jar is not the runnable one.
+RUN --mount=type=cache,id=miniq-m2,target=/root/.m2,sharing=locked \
+    mvn -B -ntp -Daether.connector.http.retryHandler.count=5 \
+        -pl miniq-server -am -DskipTests package \
+    && jar --extract --file miniq-server/target/miniq-server.jar META-INF/MANIFEST.MF \
+    && grep '^Main-Class: dev.miniq.server.MiniQServerMain' META-INF/MANIFEST.MF
+
+FROM eclipse-temurin:21-jre
+# /data is owned by miniq so that an empty named volume mounted there inherits the ownership.
+RUN groupadd --gid 10001 miniq \
+    && useradd --uid 10001 --gid 10001 --no-log-init --no-create-home --shell /usr/sbin/nologin miniq \
+    && mkdir /data \
+    && chown miniq:miniq /data
+COPY --from=build /src/miniq-server/target/miniq-server.jar /app/miniq-server.jar
+USER miniq
+EXPOSE 7070
+# The broker has no HTTP endpoint, so health is a TCP connect (bash is in the base image).
+# The port is fixed here: if you change --port, override the healthcheck too.
+HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=10 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7070"]
+# Exec form: java is PID 1 and receives SIGTERM itself.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-jar", "/app/miniq-server.jar"]
+CMD ["--port", "7070", "--data-dir", "/data", "--fsync", "EVERY_WRITE"]

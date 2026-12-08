@@ -1,0 +1,16 @@
+# Allowlist: nothing enters the build context unless it is re-included below. That keeps out .git,
+# bench-results, docs (with docs/benchmark-data), scripts, *.md, IDE files and any local broker data.
+**
+
+!pom.xml
+!*/pom.xml
+!*/src/main
+
+# Never wanted, even inside an included directory.
+**/target
+**/.DS_Store
+**/.idea
+**/*.iml
+**/*.class
+**/*.jar
+**/*.log
