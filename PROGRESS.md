@@ -52,5 +52,5 @@
 - [x] Day 24: Docker packaging (broker and demo images, loopback-only compose stack, `scripts/docker-smoke.sh`, docs/DOCKER.md); tested on macOS arm64 only, no CI image build yet
 - [x] Day 25: README polish (security, known limits, benchmark summary copied from the generated block), docs/RELEASE-NOTES-v0.3.md, known issues and follow-ups in FUTURE.md, Docker design decisions in docs/DESIGN.md; docs only
 - [x] Days 18–21: Spring Boot starter and demo apps
-- [x] Days 22–23: Benchmark and optional @EmbeddedMiniQ
-- [x] Days 24–25: Packaging and demo only (script, README, recording)
+- [x] Days 22–23: Benchmark harness and first results (the optional @EmbeddedMiniQ was not built)
+- [x] Days 24–25: Docker packaging, smoke script, README and release notes (no demo recording)
