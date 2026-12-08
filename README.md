@@ -109,6 +109,8 @@ flowchart LR
     F -->|MSG| C[Consumer]
     C -->|ACK| L
 ```
+In memory mode the topic log lives in the heap; with --data-dir it is an append-only file (see docs/PERSISTENCE.md).
+
 
 ```mermaid
 stateDiagram-v2
