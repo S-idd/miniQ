@@ -87,7 +87,8 @@ machine. The Docker setup publishes ports on `127.0.0.1` only, and that must sta
 ## Verification
 
 - CI runs `mvn clean verify` on every pull request (`.github/workflows/ci.yml`).
-- Pull requests went through independent review before merging; the review fixes are listed in
-  [PROGRESS.md](../PROGRESS.md).
+- CI (mvn clean verify) ran on every pull request. Pull requests #16 to #22 (Days 19 to 24) were also checked by an
+  independent review gate before merging, which re-derived the changed-file list, the CI test counts and the merged
+  tree hash; the Day 25 pull request goes through the same gate.
 - The benchmark runs ([BENCHMARKS.md](BENCHMARKS.md)) and the Docker build and smoke test ([DOCKER.md](DOCKER.md)) were
   run on macOS arm64 only.
