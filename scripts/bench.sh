@@ -4,9 +4,12 @@
 #   scripts/bench.sh quick            ~20 s smoke check (one short run of each scenario)
 #   scripts/bench.sh full             the Day 23 parameter matrix (long)
 #   scripts/bench.sh full --dry-run   print the matrix commands without running them
+#   scripts/bench.sh headline         the Day 23 headline matrix: exactly the invocations in scripts/headline-matrix.txt
+#   scripts/bench.sh headline --dry-run   print them without running (a real headline run refuses a dirty git tree)
 #
 # Requires Maven running on Java 21. If your default JDK is not 21, set JAVA_HOME for this command:
 #   JAVA_HOME=/path/to/jdk-21 scripts/bench.sh quick
+# Summarize results: java -cp miniq-benchmark/target/miniq-benchmark.jar dev.miniq.benchmark.ResultsSummarizer --summarize bench-results/results.jsonl
 # Results: bench-results/results.jsonl (one JSON line per run), server logs in bench-results/logs/.
 # Refuses to start while a miniq-server.jar process is running. SIGINT and SIGTERM are passed on to the harness.
 set -eu
@@ -15,8 +18,8 @@ MODE=${1:-}
 DRY_RUN=no
 if [ "${2:-}" = "--dry-run" ]; then DRY_RUN=yes; fi
 case "$MODE" in
-  quick|full) ;;
-  *) echo "usage: $0 quick | full [--dry-run]" >&2; exit 2 ;;
+  quick|full|headline) ;;
+  *) echo "usage: $0 quick | full | headline [--dry-run]" >&2; exit 2 ;;
 esac
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -67,6 +70,14 @@ if [ -n "$(git status --porcelain 2>/dev/null)" ]; then COMMIT="$COMMIT-dirty"; 
 echo "commit: $COMMIT"
 echo "output: $OUT"
 
+# A headline run records the commit hash with every result; it must name a clean tree.
+if [ "$MODE" = headline ] && [ "$DRY_RUN" = no ]; then
+  case "$COMMIT" in
+    *-dirty) echo "refusing to run: the git tree has uncommitted changes ($COMMIT); commit or stash them first" >&2; exit 1 ;;
+    unknown) echo "refusing to run: cannot determine the git commit" >&2; exit 1 ;;
+  esac
+fi
+
 if [ "$DRY_RUN" = no ]; then
   echo "== build =="
   mvn -q -pl miniq-server,miniq-benchmark -am -DskipTests package
@@ -111,6 +122,20 @@ if [ "$MODE" = quick ]; then
   echo "== quick (smoke, not a result) =="
   bench --scenario publish --connections 1 --payload-bytes 1024 --warmup-ms 2000 --measure-ms 5000 --server-mode memory
   bench --scenario latency --rate 1000 --payload-bytes 1024 --warmup-ms 2000 --measure-ms 5000 --server-mode memory
+elif [ "$MODE" = headline ]; then
+  MATRIX=scripts/headline-matrix.txt
+  if [ ! -f "$MATRIX" ]; then echo "missing $MATRIX" >&2; exit 1; fi
+  echo "== headline matrix ($MATRIX) =="
+  echo "started: $(date '+%Y-%m-%d %H:%M:%S')"
+  COUNT=0
+  # fd 3 keeps the harness (a background child) away from the matrix file
+  while IFS= read -r line <&3 || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    COUNT=$((COUNT + 1))
+    # intentionally unquoted: one line is one list of harness arguments (none contains spaces or glob characters)
+    bench $line
+  done 3< "$MATRIX"
+  echo "$COUNT invocations; finished: $(date '+%Y-%m-%d %H:%M:%S')"
 else
   echo "== full matrix =="
   RUNS=5; WARMUP=10000; MEASURE=30000
