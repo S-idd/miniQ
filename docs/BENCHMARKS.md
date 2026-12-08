@@ -282,7 +282,7 @@ the three rates, more than 1% of the sends were late for both payloads, so no ra
 cells were dropped. The pilot figures are in the header of `scripts/headline-matrix.txt`, labelled as pilots and not results.
 The harness documentation above states that in this mode every publish and ACK is forced to disk under the per-topic lock,
 and the latency scenario sends an ACK for each message. Why sends were still late at the lowest rates is possible
-explanation, not tested: wake-up lateness at low rates (see the next section) and the disk wait on the producer's critical path.
+explanation, not tested: wake-up lateness at low rates (see the next section).
 The tables therefore contain no latency figure for `EVERY_WRITE`.
 
 ### SATURATED and INCOMPLETE flags
