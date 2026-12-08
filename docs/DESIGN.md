@@ -289,3 +289,12 @@ The broker is single-process; without `--data-dir`, restart loses messages and A
 - Containers and the listener processor return `isPauseable() == false`. Spring 7 defines a pauseable bean as one that can resume after `pause()`, which a permanently stopped container cannot; opting out keeps listeners running across `pause()`/`restart()` (and starts a lazy listener fetched while paused) instead of silently ending them. Chosen over a restartable container for the reason above.
 - The supervisor loop's `while (!stopped)` is only a shortcut: a stop that lands just before a connect can still let that one connect start (with or without the loop check), and `install()` refusing it after stop is the guarantee the loop relies on.
 - Spring runs every `destroy()` before it waits for a bean creation already in progress, so a lazy listener bean can be registered after the processor's `destroy()`. A `destroyed` flag, the add and the start share one monitor with `destroy()`: either `destroy()` sees the container and stops it, or registration sees the flag, logs a warning and never starts it. `stop()` runs outside the monitor, so a bounded join never holds it.
+
+## Docker packaging (Day 24)
+
+- `.dockerignore` is an allowlist that admits only the poms and `*/src/main`, so the build context holds no test sources, build output or local files.
+- One demo Dockerfile serves both demo services: a runtime stage per module holds what differs (port, health check), and the build argument `MODULE` selects the stage and the jar.
+- Maven runs with a shared cache mount using `sharing=locked`, so only one image build at a time runs Maven against the shared repository cache.
+- Because the broker has no authentication, the compose file publishes every port on `127.0.0.1` only and drops all capabilities (`cap_drop: ALL`, plus `no-new-privileges`).
+- The compose default is `--fsync EVERY_WRITE`: the broker forces each record to storage before it replies `OK` (DOCKER.md links BENCHMARKS.md for what that costs).
+- Health checks use a TCP connect for the broker, because it has no HTTP endpoint, and for `demo-orders`, whose only endpoint publishes; `demo-notification` is checked with its read-only `GET /notifications`.

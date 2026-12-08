@@ -168,7 +168,7 @@ Pilot runs used for sizing are not results and are not in the data file.
 | JDK | Oracle 21.0.11+9-LTS-211 for broker and harness (Maven 3.9.16) |
 | Broker | `miniq-server.jar` started by the harness as its own process, `-Xmx1g`, `--max-in-flight 16`, `--port 0`; data-dir modes add `--data-dir <fresh dir> --fsync NONE` or `--fsync EVERY_WRITE` |
 | Code measured | git commit `d4361e084d506db22923eac20cdac36a99697361` (clean tree, recorded in every record) |
-| Matrix run | 2026-12-06 13:03:52 to 13:24:13, on AC Power, no thermal or performance warning recorded at the start, at five-minute intervals during the run, or afterwards |
+| Matrix run | 2026-12-06 13:03:52 to 13:24:13, on AC Power with the battery charging (pmset: 91% and charging at the start, 13:03:52; 99%, "finishing charge", at 13:22:47, still on AC Power), no thermal or performance warning recorded at the start, at five-minute intervals during the run, or afterwards |
 | Rerun and control runs | 2026-12-06 13:28:39 to 13:31:25, on Battery Power (see "Reruns and drift") |
 | Load | one machine, loopback TCP; harness and broker share the CPU and the 8 GiB of RAM |
 
@@ -282,7 +282,7 @@ the three rates, more than 1% of the sends were late for both payloads, so no ra
 cells were dropped. The pilot figures are in the header of `scripts/headline-matrix.txt`, labelled as pilots and not results.
 The harness documentation above states that in this mode every publish and ACK is forced to disk under the per-topic lock,
 and the latency scenario sends an ACK for each message. Why sends were still late at the lowest rates is possible
-explanation, not tested: wake-up lateness at low rates (see the next section) and the disk wait on the producer's critical path.
+explanation, not tested: wake-up lateness at low rates (see the next section).
 The tables therefore contain no latency figure for `EVERY_WRITE`.
 
 ### SATURATED and INCOMPLETE flags
