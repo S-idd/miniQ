@@ -49,6 +49,7 @@
 - [x] Day 22 review fix: SIGTERM/SIGINT to the harness now stops the server child and deletes the data directory (JVM shutdown hook); `bench.sh` forwards signals and refuses to start with a server already running; SIGKILL limitation documented; subprocess tests
 - [x] Day 23 part 1: benchmark results tooling (`ResultsSummarizer --summarize`, valid-only median/min/max tables, SATURATED and INCOMPLETE flags), sizing pilot for an 8 GiB machine, `scripts/headline-matrix.txt` and `scripts/bench.sh headline`; no measurements yet (part 2)
 - [x] Day 23 part 2: first benchmark results on the Apple A18 Pro / 8 GiB machine (21 cells x 3 runs, raw JSONL in `docs/benchmark-data/`, summarizer tables and caveats in docs/BENCHMARKS.md); EVERY_WRITE latency cells dropped after pilots, five publish cells skipped by the sizing rules
+- [x] Day 24: Docker packaging (broker and demo images, loopback-only compose stack, `scripts/docker-smoke.sh`, docs/DOCKER.md); tested on macOS arm64 only, no CI image build yet
 - [ ] Days 18–21: Spring Boot starter and demo apps
 - [ ] Days 22–23: Benchmark and optional @EmbeddedMiniQ
 - [ ] Days 24–25: Packaging and demo only (script, README, recording)

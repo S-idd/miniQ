@@ -1,0 +1,63 @@
+# Image for one demo service, chosen with --build-arg MODULE=demo-orders|demo-notification.
+# The build context is the repository root:
+#   docker compose build orders notification
+# Tests are NOT run here (-DskipTests): CI runs `mvn clean verify` on every pull request.
+ARG MODULE=demo-orders
+
+FROM maven:3.9-eclipse-temurin-21 AS build
+ARG MODULE
+WORKDIR /src
+
+# Poms first, so the dependency layer is reused when only sources change. The parent pom lists every
+# module, so Maven needs every module pom.
+COPY pom.xml ./
+COPY demo-consumer/pom.xml demo-consumer/
+COPY demo-e2e/pom.xml demo-e2e/
+COPY demo-notification/pom.xml demo-notification/
+COPY demo-orders/pom.xml demo-orders/
+COPY demo-producer/pom.xml demo-producer/
+COPY miniq-benchmark/pom.xml miniq-benchmark/
+COPY miniq-chaos/pom.xml miniq-chaos/
+COPY miniq-client/pom.xml miniq-client/
+COPY miniq-core/pom.xml miniq-core/
+COPY miniq-server/pom.xml miniq-server/
+COPY miniq-spring-boot-starter/pom.xml miniq-spring-boot-starter/
+# The retry flag is there because Maven Central sometimes answers 429 to shared networks.
+# sharing=locked lets only one image build at a time run Maven against the shared repository cache.
+RUN --mount=type=cache,id=miniq-m2,target=/root/.m2,sharing=locked \
+    mvn -B -ntp -Daether.connector.http.retryHandler.count=5 \
+        -pl "${MODULE}" -am dependency:go-offline -DexcludeGroupIds=dev.miniq
+
+# .dockerignore admits only poms and */src/main.
+COPY . ./
+# Each demo also builds a plain "-lib" jar. The runnable one is ${MODULE}.jar, started by Spring Boot's
+# launcher; the last two commands fail the build if it is not.
+RUN --mount=type=cache,id=miniq-m2,target=/root/.m2,sharing=locked \
+    mvn -B -ntp -Daether.connector.http.retryHandler.count=5 \
+        -pl "${MODULE}" -am -DskipTests package \
+    && jar --extract --file "${MODULE}/target/${MODULE}.jar" META-INF/MANIFEST.MF \
+    && grep '^Main-Class: org.springframework.boot.loader.launch.JarLauncher' META-INF/MANIFEST.MF
+
+FROM eclipse-temurin:21-jre AS runtime
+RUN groupadd --gid 10001 miniq \
+    && useradd --uid 10001 --gid 10001 --no-log-init --no-create-home --shell /usr/sbin/nologin miniq
+USER miniq
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+
+# One stage per module holds what differs between them; MODULE picks the stage.
+# demo-orders has only POST /orders, which publishes a message, so its health is a TCP connect.
+FROM runtime AS demo-orders
+EXPOSE 8081
+HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=10 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081"]
+
+# demo-notification has a read-only GET /notifications. The base image has no curl or wget, so bash
+# sends the request itself.
+FROM runtime AS demo-notification
+EXPOSE 8082
+HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=10 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /notifications HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200'"]
+
+FROM ${MODULE}
+ARG MODULE
+COPY --from=build /src/${MODULE}/target/${MODULE}.jar /app/app.jar
