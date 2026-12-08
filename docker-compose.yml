@@ -1,0 +1,69 @@
+# Local demo stack: the MiniQ broker and the two demo services. See docs/DOCKER.md.
+# SECURITY: the broker has NO authentication. Keep every published port on 127.0.0.1.
+services:
+  miniq:
+    image: miniq-server:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.server
+    command: ["--port", "7070", "--data-dir", "/data", "--fsync", "EVERY_WRITE"]
+    ports:
+      - "127.0.0.1:7070:7070"
+    volumes:
+      - miniq-data:/data
+    restart: "no"
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1g
+
+  orders:
+    image: miniq-demo-orders:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.demo
+      args:
+        MODULE: demo-orders
+    environment:
+      MINIQ_HOST: miniq
+      MINIQ_PORT: "7070"
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      miniq:
+        condition: service_healthy
+    restart: "no"
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+
+  notification:
+    image: miniq-demo-notification:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.demo
+      args:
+        MODULE: demo-notification
+    environment:
+      MINIQ_HOST: miniq
+      MINIQ_PORT: "7070"
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      miniq:
+        condition: service_healthy
+    restart: "no"
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+
+volumes:
+  miniq-data:
