@@ -252,7 +252,7 @@ Selected cells from the generated results in [docs/BENCHMARKS.md](docs/BENCHMARK
 - **Memory mode** keeps every message in the Java heap ([docs/DOCKER.md](docs/DOCKER.md#data-and-limits)).
 - **Single node.** No replication, no clustering, no consumer groups; exactly three commands ([AGENTS.md](AGENTS.md)).
 - **Platforms tested.** The benchmark and Docker runs were on macOS arm64 only; amd64 images were not tested, and no CI job builds the Docker images ([docs/BENCHMARKS.md](docs/BENCHMARKS.md), [docs/DOCKER.md](docs/DOCKER.md#what-was-tested)).
-- **KNOWN ISSUE: near-maximum payloads.** The broker's `MSG` line adds the offset and delivery count to the header (`ResponseFormatter.msg`), and the Java client reads lines of at most 65,536 bytes (`MiniQClient.readFrame`). For a payload near the maximum, once the offset or the delivery count has two digits the `MSG` line exceeds that limit, the client closes its connection and the message is redelivered. Found by static analysis and not run; recorded in [FUTURE.md](FUTURE.md).
+- **KNOWN ISSUE in v0.3: near-maximum payloads.** The broker's `MSG` line adds the offset and delivery count to the header (`ResponseFormatter.msg`), and the v0.3 Java client reads lines of at most 65,536 bytes (`MiniQClient.readFrame`). For a payload near the maximum, once the offset or the delivery count has two digits the `MSG` line exceeds that limit, the client closes its connection and the message is redelivered. v0.3 is affected; the fix (a larger inbound line bound in the client) is on main after the v0.3 tag. Recorded in [FUTURE.md](FUTURE.md).
 
 See [FUTURE.md](FUTURE.md) for planned work and follow-ups.
 

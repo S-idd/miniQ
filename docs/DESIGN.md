@@ -298,3 +298,9 @@ The broker is single-process; without `--data-dir`, restart loses messages and A
 - Because the broker has no authentication, the compose file publishes every port on `127.0.0.1` only and drops all capabilities (`cap_drop: ALL`, plus `no-new-privileges`).
 - The compose default is `--fsync EVERY_WRITE`: the broker forces each record to storage before it replies `OK` (DOCKER.md links BENCHMARKS.md for what that costs).
 - Health checks use a TCP connect for the broker, because it has no HTTP endpoint, and for `demo-orders`, whose only endpoint publishes; `demo-notification` is checked with its read-only `GET /notifications`.
+
+## Implementation notes (MSG frame limit fix)
+
+- A MSG line can be longer than the PUBLISH line that stored its payload: `MSG ` replaces `PUBLISH ` and the offset and delivery count are added, up to 27 bytes more. The Java client used to reject server lines over 65,536 bytes, so a max-size payload at offset >= 10 or after 9 redeliveries disconnected the consumer and looped on redelivery.
+- Fix: the client reads server lines up to `MAX_LINE_BYTES + 40` (two 19-digit numbers with their spaces). Chosen over making the server reject such payloads, because that would shrink the documented publish limit and depend on future offsets; the protocol and the publish limits are unchanged.
+- The client still assumes the default server line limit; a broker configured with a larger limit needs a client built with a matching constant.
