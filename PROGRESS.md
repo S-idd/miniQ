@@ -54,3 +54,4 @@
 - [x] Days 18–21: Spring Boot starter and demo apps
 - [x] Days 22–23: Benchmark harness and first results (the optional @EmbeddedMiniQ was not built)
 - [x] Days 24–25: Docker packaging, smoke script, README and release notes (no demo recording)
+- [x] post-v0.3 fix: the client accepts MSG lines up to 65,576 bytes, so a max-size payload at offset >= 10 or delivery count >= 10 no longer disconnects the consumer; real-server repro and exact-boundary tests; publish limits and protocol unchanged
