@@ -28,6 +28,12 @@ import java.util.logging.Logger;
 /** Plain-JDK TCP client for the MiniQ line protocol. */
 public final class MiniQClient implements AutoCloseable {
     public static final int MAX_LINE_BYTES = 65_536;
+    /**
+     * Longest server line the client reads, including LF. A MSG line adds the offset and delivery count to
+     * a payload that fit in a {@link #MAX_LINE_BYTES} PUBLISH line, so it allows 40 more bytes: room for two
+     * 19-digit numbers, each with its space.
+     */
+    public static final int MAX_INBOUND_LINE_BYTES = MAX_LINE_BYTES + 40;
     public static final long DEFAULT_REPLY_TIMEOUT_MS = 5_000;
     public static final int DEFAULT_DISPATCHER_QUEUE_CAPACITY = 1_024;
     private static final Logger LOG = Logger.getLogger(MiniQClient.class.getName());
@@ -267,7 +273,7 @@ public final class MiniQClient implements AutoCloseable {
                 if (count == 0) return null;
                 throw new IOException("incomplete response line from MiniQ server");
             }
-            if (++count > MAX_LINE_BYTES) throw new MiniQException("MiniQ server response exceeded line limit");
+            if (++count > MAX_INBOUND_LINE_BYTES) throw new MiniQException("MiniQ server response exceeded line limit");
             if (b == '\n') return frame.toByteArray();
             frame.write(b);
         }
